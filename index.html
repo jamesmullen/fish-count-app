@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Fish Count</title>
+<meta name="description" content="Count the colourful school of fish and tap the right number, from 1 to 10.">
+<meta name="theme-color" content="#2f9cf0">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Fish Count">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <h1 id="prompt" aria-live="polite">How many fish?</h1>
+    <div id="stars" class="stars" aria-label="Stars earned"><span class="star" aria-hidden="true">★</span><span id="star-count">0</span></div>
+  </header>
+
+  <main id="tank" class="tank" aria-label="Swimming fish">
+    <div class="rays" aria-hidden="true"></div>
+    <div id="bubbles" class="bubbles" aria-hidden="true"></div>
+    <div id="school" class="school"></div>
+    <div id="fx" class="fx" aria-hidden="true"></div>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden>
+      <div id="banner-text" class="banner-text"></div>
+      <button type="button" id="btn-next" class="next-btn">Next <span aria-hidden="true">→</span></button>
+    </div>
+  </main>
+
+  <div id="pad" class="pad" role="group" aria-label="Pick a number from 1 to 10"></div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
