@@ -135,7 +135,10 @@
     w = Math.min(w, wBudget * 1.08);
     let h = w / aspect;
     // Tall fish (seahorse): cap height so several fit vertically.
-    const maxH = tankH * (count <= 3 ? 0.62 : count <= 6 ? 0.40 : 0.30);
+    // Crowded schools of tall fish (8–10) get a slightly lower cap so all of them
+    // have room to swim past each other; they stay big and easy to count.
+    const tall = aspect < 0.9;
+    const maxH = tankH * (count <= 3 ? 0.62 : count <= 6 ? 0.40 : (tall && count >= 8 ? 0.21 : 0.30));
     if (h > maxH) { h = maxH; w = h * aspect; }
     const maxW = tankW * (count <= 2 ? 0.70 : 0.46);
     if (w > maxW) { w = maxW; h = w / aspect; }
@@ -177,6 +180,11 @@
         speed: 26 + Math.random() * 12,
         turn: 0,
         happy: 0,
+        passSide: Math.random() < 0.5 ? -1 : 1,
+        lastTurn: -10,
+        slowT: 0,
+        slide: 0,
+        slideFor: null,
       });
     }
     el_size();
@@ -221,7 +229,8 @@
   }
 
   // Push overlapping (or nearly overlapping) boxes apart along the axis of least overlap.
-  // Returns true if any pair was too close.
+  // Position only: separation never touches velocity, so meeting another fish can
+  // never cancel a fish's cruise. Returns true if any pair was too close.
   function separate(hard) {
     let touched = false;
     const n = fish.length;
@@ -234,15 +243,13 @@
         if (px > 0 && py > 0) {
           touched = true;
           if (px < py) {
-            const s = dx === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(dx);
-            const push = hard ? px / 2 : px * 0.25;
+            const s = dx === 0 ? (a.passSide >= 0 ? 1 : -1) : Math.sign(dx);
+            const push = hard ? px / 2 : px * 0.3;
             a.x -= s * push; b.x += s * push;
-            if (!hard) { a.vx -= s * px * 0.6; b.vx += s * px * 0.6; }
           } else {
-            const s = dy === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(dy);
-            const push = hard ? py / 2 : py * 0.25;
+            const s = dy === 0 ? (a.passSide >= 0 ? 1 : -1) : Math.sign(dy);
+            const push = hard ? py / 2 : py * 0.3;
             a.y -= s * push; b.y += s * push;
-            if (!hard) { a.vy -= s * py * 0.6; b.vy += s * py * 0.6; }
           }
         }
       }
@@ -251,67 +258,202 @@
     return touched;
   }
 
+  const TURN_COOLDOWN = 1.0;   // s: a fish will not turn around again sooner than this
+  const CONTACT = 2.5;         // px: a gap this small counts as touching a neighbour
+
+  function turnFish(f, t) {
+    f.dir = -f.dir;
+    f.vx = f.dir * f.speed;
+    f.lastTurn = t;
+    f.slide = 0;
+  }
+
+  // Free distance a fish can travel in one direction before touching a wall or a
+  // neighbour. axis "x"/"y", sign -1/+1. A neighbour only blocks if its span on the
+  // other axis overlaps this fish's span (plus the gap).
+  function freeSpace(f, axis, sign) {
+    let free;
+    if (axis === "x") free = sign < 0 ? f.x - f.w / 2 - MARGIN : tankW - MARGIN - (f.x + f.w / 2);
+    else free = sign < 0 ? f.y - f.h / 2 - MARGIN : tankH - MARGIN - (f.y + f.h / 2);
+    for (let j = 0; j < fish.length; j++) {
+      const o = fish[j];
+      if (o === f) continue;
+      let along, across, halfAlong, halfAcross;
+      if (axis === "x") {
+        along = (o.x - f.x) * sign; across = Math.abs(o.y - f.y);
+        halfAlong = (f.w + o.w) / 2; halfAcross = (f.h + o.h) / 2;
+      } else {
+        along = (o.y - f.y) * sign; across = Math.abs(o.x - f.x);
+        halfAlong = (f.h + o.h) / 2; halfAcross = (f.w + o.w) / 2;
+      }
+      if (across >= halfAcross + GAP) continue;       // passes beside it
+      if (along < -halfAlong * 0.5) continue;          // behind
+      free = Math.min(free, Math.max(0, along - halfAlong - GAP));
+    }
+    return Math.max(0, free);
+  }
+
+  function wallDist(f, sign) {
+    return sign < 0 ? f.x - f.w / 2 - MARGIN : tankW - MARGIN - (f.x + f.w / 2);
+  }
+
+  // Nearest neighbour in the way of horizontal travel in direction sign, or null.
+  function blockerAhead(f, sign) {
+    let best = null, bestGap = Infinity;
+    for (let j = 0; j < fish.length; j++) {
+      const o = fish[j];
+      if (o === f) continue;
+      const dx = o.x - f.x, dy = o.y - f.y;
+      if (Math.abs(dy) >= (f.h + o.h) / 2 + GAP) continue;
+      const along = dx * sign;
+      if (along < -(f.w + o.w) * 0.25) continue;
+      const gap = along - (f.w + o.w) / 2;
+      if (gap < bestGap) { bestGap = gap; best = o; }
+    }
+    return bestGap < Math.max(30, f.w * 0.6) ? best : null;
+  }
+
+  // Pick the vertical direction for slipping past blocker o, and remember it.
+  function chooseSlide(f, o) {
+    const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
+    let side;
+    if (o && Math.abs(o.y - f.y) > 3) side = o.y > f.y ? -1 : 1;   // away from it
+    else side = f.passSide;
+    const sideRoom = side < 0 ? up : down, otherRoom = side < 0 ? down : up;
+    if (sideRoom < f.h * 0.35 && otherRoom > sideRoom) side = -side;
+    f.slide = side;
+    f.slideFor = o || null;
+    return side;
+  }
+
+  // Swimming model
+  //  * Each fish cruises along its heading (dir) and turns around only at a wall.
+  //  * A neighbour in the way is passed by slipping up or down around it. The slip
+  //    direction is chosen once and kept until the fish is clear, so it never
+  //    jitters up and down.
+  //  * Velocity is limited so a fish never pushes into a neighbour or wall it is
+  //    already touching; instead it slides along it. Separation only moves
+  //    positions, never velocities, so a collision cannot cancel the cruise.
+  //  * A fish that makes no net progress turns back only if the way back is open
+  //    and leads away from any wall; otherwise it switches its slip direction.
   function step(dt, t) {
     const n = fish.length;
     for (let i = 0; i < n; i++) {
       const f = fish[i];
-      // gentle wandering
-      f.vy += Math.sin(t * 0.7 + f.phase) * 6 * dt;
-      f.vx += Math.sin(t * 0.43 + f.phase * 1.7) * 4 * dt;
+      const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
 
-      // soft pairwise repulsion when neighbours get close (starts before boxes touch)
-      for (let j = 0; j < n; j++) {
-        if (j === i) continue;
-        const o = fish[j];
-        const dx = f.x - o.x, dy = f.y - o.y;
-        const rx = (f.w + o.w) / 2 + GAP * 3;
-        const ry = (f.h + o.h) / 2 + GAP * 3;
-        const nx = dx / rx, ny = dy / ry;
-        const d2 = nx * nx + ny * ny;
-        if (d2 < 1 && d2 > 1e-6) {
-          const d = Math.sqrt(d2);
-          const strength = (1 - d) * 90;
-          f.vx += (nx / d) * strength * dt * (rx / Math.max(rx, ry)) * 1.2;
-          f.vy += (ny / d) * strength * dt * 0.9;
-        } else if (d2 <= 1e-6) {
-          f.vx += (Math.random() - 0.5) * 40 * dt;
+      // keep or release the current slip
+      if (f.slide) {
+        const o = f.slideFor;
+        const clearOfBlocker = !o || fish.indexOf(o) < 0 ||
+          Math.abs(o.y - f.y) >= (f.h + o.h) / 2 + GAP * 2 ||
+          (o.x - f.x) * f.dir < -(f.w + o.w) * 0.25;
+        const room = f.slide < 0 ? up : down;
+        if (room < CONTACT) {
+          const otherRoom = f.slide < 0 ? down : up;
+          if (otherRoom >= CONTACT) f.slide = -f.slide;
+          else f.slide = 0;
+        } else if (clearOfBlocker && freeSpace(f, "x", f.dir) > CONTACT) {
+          f.slide = 0;
         }
       }
 
-      // steer away from the edges well before reaching them (smooth turning)
-      const edge = Math.max(26, f.w * 0.35);
-      const left = f.x - f.w / 2 - MARGIN, right = tankW - MARGIN - (f.x + f.w / 2);
-      const top = f.y - f.h / 2 - MARGIN, bottom = tankH - MARGIN - (f.y + f.h / 2);
-      if (left < edge) f.vx += (1 - left / edge) * 140 * dt;
-      if (right < edge) f.vx -= (1 - right / edge) * 140 * dt;
-      const vedge = Math.max(20, f.h * 0.4);
-      if (top < vedge) f.vy += (1 - top / vedge) * 90 * dt;
-      if (bottom < vedge) f.vy -= (1 - bottom / vedge) * 90 * dt;
+      const blocker = blockerAhead(f, f.dir);
+      if (blocker && !f.slide) chooseSlide(f, blocker);
 
-      // keep a lively horizontal cruise; vertical drift stays gentle
-      const dirSign = f.vx >= 0 ? 1 : -1;
-      const minVx = f.speed * 0.55, maxVx = f.speed * 1.45;
-      if (Math.abs(f.vx) < minVx) f.vx += dirSign * (minVx - Math.abs(f.vx)) * Math.min(1, dt * 3);
-      if (Math.abs(f.vx) > maxVx) f.vx = dirSign * maxVx;
-      const maxVy = f.speed * 0.55;
-      f.vy = Math.max(-maxVy, Math.min(maxVy, f.vy)) * (1 - Math.min(1, dt * 0.6));
+      let vyTarget = Math.sin(t * 0.6 + f.phase) * f.speed * 0.18;
+      if (f.slide) vyTarget = f.slide * f.speed * 0.75;
+
+      // walls ahead: turn around
+      if (wallDist(f, f.dir) < 3 && t - f.lastTurn > TURN_COOLDOWN) turnFish(f, t);
+
+      // top / bottom edges: keep gentle drift pointing back inside
+      const vedge = Math.max(14, f.h * 0.3);
+      const top = f.y - f.h / 2 - MARGIN, bottom = tankH - MARGIN - (f.y + f.h / 2);
+      if (!f.slide && top < vedge && vyTarget < 0) vyTarget = Math.abs(vyTarget) * 0.6 + 4;
+      if (!f.slide && bottom < vedge && vyTarget > 0) vyTarget = -(Math.abs(vyTarget) * 0.6 + 4);
+
+      f.vx = f.dir * f.speed;
+      f.vy += (vyTarget - f.vy) * Math.min(1, dt * 6);
+      if (f.slide) f.vy = f.slide * f.speed * 0.75;
     }
 
+    // contact limits: never push into something touching; slide along it instead
+    for (let i = 0; i < n; i++) {
+      const f = fish[i];
+      if (f.vx > 0 && freeSpace(f, "x", 1) < CONTACT) f.vx = 0;
+      if (f.vx < 0 && freeSpace(f, "x", -1) < CONTACT) f.vx = 0;
+      if (f.vx === 0 && wallDist(f, f.dir) >= 3) {
+        if (!f.slide) chooseSlide(f, blockerAhead(f, f.dir));
+        const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
+        if ((f.slide < 0 ? up : down) < CONTACT && (f.slide < 0 ? down : up) >= CONTACT) f.slide = -f.slide;
+        f.vy = f.slide * f.speed * 0.75;
+      }
+      if (f.vy < 0 && freeSpace(f, "y", -1) < CONTACT) f.vy = 0;
+      if (f.vy > 0 && freeSpace(f, "y", 1) < CONTACT) f.vy = 0;
+
+      // Never park: if both velocity components are blocked, move along whichever
+      // axis still has room, or turn back if that is the only open way.
+      if (Math.abs(f.vx) < 0.5 && Math.abs(f.vy) < 0.5) {
+        const ahead = freeSpace(f, "x", f.dir);
+        const back = freeSpace(f, "x", -f.dir);
+        const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
+        if (ahead >= CONTACT) {
+          f.vx = f.dir * f.speed;
+        } else if (up >= CONTACT || down >= CONTACT) {
+          let side = f.slide || f.passSide || 1;
+          if ((side < 0 ? up : down) < CONTACT) side = -side;
+          if ((side < 0 ? up : down) < CONTACT) side = up >= down ? -1 : 1;
+          f.slide = side;
+          f.vy = side * f.speed * 0.75;
+        } else if (back >= CONTACT && t - f.lastTurn > 0.85) {
+          turnFish(f, t);
+        } else if (back >= CONTACT) {
+          // Cooldown still running: glide back without flipping again immediately.
+          f.vx = -f.dir * f.speed;
+        }
+      }
+    }
+
+    const before = fish.map((f) => [f.x, f.y]);
     for (let i = 0; i < n; i++) {
       const f = fish[i];
       f.x += f.vx * dt;
       f.y += f.vy * dt;
       clampFish(f);
-      // hard wall: if clamped at an edge while heading out, turn around
-      if (f.x - f.w / 2 <= MARGIN + 0.01 && f.vx < 0) f.vx = Math.abs(f.vx);
-      if (f.x + f.w / 2 >= tankW - MARGIN - 0.01 && f.vx > 0) f.vx = -Math.abs(f.vx);
-      if (f.y - f.h / 2 <= MARGIN + 0.01 && f.vy < 0) f.vy = Math.abs(f.vy);
-      if (f.y + f.h / 2 >= tankH - MARGIN - 0.01 && f.vy > 0) f.vy = -Math.abs(f.vy);
     }
 
-    // firm separation so boxes never overlap, then keep inside
+    // safety: positional separation for any residual overlap
     for (let k = 0; k < 3; k++) separate(false);
-    separate(true);
+    for (let k = 0; k < 2; k++) separate(true);
+
+    // progress check over a short window (an up/down jitter is not progress)
+    for (let i = 0; i < n; i++) {
+      const f = fish[i];
+      f.winT = (f.winT || 0) + dt;
+      if (f.winX === undefined) { f.winX = f.x; f.winY = f.y; }
+      if (f.winT >= 0.7) {
+        const net = Math.hypot(f.x - f.winX, f.y - f.winY);
+        if (net < f.speed * f.winT * 0.25) {
+          const backWall = wallDist(f, -f.dir);
+          const backFree = freeSpace(f, "x", -f.dir);
+          const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
+          const canSlip = Math.max(up, down) > f.h * 0.15;
+          // turn back only when the way back is open for a good stretch (so the fish
+          // does not immediately meet a wall and flip again) and it cannot slip past
+          if (!canSlip && t - f.lastTurn > TURN_COOLDOWN && backFree > CONTACT) {
+            turnFish(f, t);
+          } else {
+            let side = -(f.slide || f.passSide);
+            if ((side < 0 ? up : down) < CONTACT && (side < 0 ? down : up) >= CONTACT) side = -side;
+            f.slide = side;
+            f.passSide = side;
+            f.slideFor = null;
+          }
+        }
+        f.winT = 0; f.winX = f.x; f.winY = f.y;
+      }
+    }
   }
 
   function render(t) {
@@ -320,7 +462,7 @@
       const f = fish[i];
       // facing: flip horizontally only when clearly swimming the other way (hysteresis avoids flicker)
       const natural = sp && sp.facesRight ? 1 : -1;
-      if (f.vx > 4) f.dir = 1; else if (f.vx < -4) f.dir = -1;
+      // dir is the fish's heading; it only flips on a deliberate turn (with cooldown)
       const target = f.dir === natural ? 1 : -1;
       // quick turn: ease the horizontal scale toward the target, and never linger edge-on
       f.face += (target - f.face) * 0.42;
