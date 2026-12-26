@@ -1,6 +1,6 @@
 import * as T from 'three'
 const $=s=>document.querySelector(s), {sin,cos,PI,random}=Math
-const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,60)
+const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,5,-5,.1,60)
 camera.position.z=20
 const renderer=document.createElement("canvas").getContext("webgl2") ? new T.WebGLRenderer({alpha:true,antialias:true}) : software()
 document.body.append(renderer.domElement)
@@ -8,58 +8,12 @@ document.body.append(renderer.domElement)
 const surface=()=>document.createElement('canvas')
 const bg=surface(),skyContext=bg.getContext('2d'),layers=[],light=surface()
 document.body.insertBefore(bg,renderer.domElement)
-let seed=73,drift=0,aim=0
-window.addEventListener('pointermove',e=>aim=e.clientX/innerWidth-.5)
-function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-function habitat(){
- const w=bg.width=innerWidth,h=bg.height=innerHeight
- seed=431;layers.length=0
- const palettes=[
- ['#177fa3','#2597ac','#51b5c2'],['#0c688e','#177e98','#2e9fa6'],
- ['#12466a','#176484','#168892'],['#102f54','#12506b','#257783'],
- ['#081f3c','#103950','#175462']]
- for(let level=0;level<5;level++){
- const img=surface(),c=img.getContext('2d'),[shade,base,edge]=palettes[level]
- img.width=w+Math.ceil(.5*h);img.height=h
- const size=h*(.054+.017*level)
- const horizon=x=>h*([.53,.625,.74,.855,.97][level]+.05*sin(x/h*6+level*4)+.036*cos(x/h*13-level)+.016*sin(x/h*27+level))
- function rock(x,y,r){
- const points=[]
- for(let j=0;j<12;j++){
- const angle=j*PI/6,k=r*(.78+rand()*.35)
- points.push([x+cos(angle)*k,y+sin(angle)*k*.67])
- }
- c.beginPath();points.forEach(p=>c.lineTo(...p));c.closePath();c.fillStyle=shade;c.fill()
- c.beginPath();points.slice(6).forEach(p=>c.lineTo(...p));c.lineTo(x+r*.31,y+.17*r);c.lineTo(x-r*.42,y+.07*r);c.fillStyle=base;c.fill()
- c.beginPath();points.slice(7,11).forEach(p=>c.lineTo(...p));c.lineTo(x-.29*r,y-.31*r);c.fillStyle=edge;c.fill()
- }
- function antler(x,y,l,a,n,color){
- const X=x+sin(a)*l,Y=y-cos(a)*l
- c.strokeStyle=color;c.lineCap='round';c.lineWidth=l*.23
- c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+sin(a+.22)*l*.4,y-cos(a+.22)*l*.4,X,Y);c.stroke()
- if(n>0)for(let side of [-1,1])antler(X,Y,l*(.54+.28*rand()),a*.68+side*(.23+.64*rand()),n-1,color)
- }
- function plates(x,y,r,tint){
- for(let j=0;j<6;j++){
- const X=x+(rand()-.5)*r*.75,Y=y-j*r*.093,R=r*(.3+.25*rand())*(1-j*.08)
- c.beginPath();c.ellipse(X,Y,R,R*.25,(rand()-.5)*.28,0,2*PI)
- c.fillStyle=tint;c.fill();c.strokeStyle='#ffe4a889';c.lineWidth=R*.07;c.stroke()
- c.fillStyle='#35164c55';c.fill()
- }
- }
- c.beginPath();c.moveTo(0,h)
- for(let x=0;x<img.width+6;x+=5)c.lineTo(x,horizon(x))
- c.lineTo(img.width,h);c.fillStyle=shade;c.fill()
- for(let x=0;x<img.width+size;x+=size*(.38+.38*rand())){
- const y=horizon(x),r=size*(.4+rand()*.94)
- rock(x,y,r)
- if(rand()<.46)antler(x,y-.25*r,r*.47,rand()-.5,4,level<2?base:['#fa775f','#d4496e','#e99854','#29b19c'][Math.floor(rand()*4)])
- if(level>1&&rand()<.42)plates(x,y-.4*r,r,rand()<.5?'#ff945b':'#cb609c')
- if(level>=2)rock(x,y+r*.34,r*.7)
- }
- layers.push({img,level,grass:Array.from({length:Math.ceil(img.width/size)},()=>{let x=rand()*img.width;return [x,horizon(x),size*(.4+rand()*1.21)]})})
- }
+for(let level=0;level<3;level++){
+ const img=new Image()
+ img.src='reef'+level+'.webp'
+ layers.push(img)
 }
+function habitat(){bg.width=innerWidth;bg.height=innerHeight}
 // Accumulate a grid of refracted rays displaced by the slopes of travelling waves.
 // Folds concentrate energy in narrow, moving ribbons.
 const N=160,energy=new Float32Array(N*N),lc=light.getContext('2d')
@@ -84,34 +38,44 @@ function caustics(t){
 }
 function backdrop(t){
  const w=bg.width,h=bg.height,c=skyContext
- drift+=(aim-drift)*.04
  const sky=c.createLinearGradient(0,0,0,h)
- ;['#5bdccc','#119cba','#096399','#093862','#092744'].forEach((color,i)=>sky.addColorStop(i*.25,color))
+ ;['#7befda','#089fa5','#03628a','#023951','#061e34'].forEach((color,i)=>sky.addColorStop(i*.25,color))
  c.fillStyle=sky;c.fillRect(0,0,w,h)
  caustics(t)
  function ripples(y,scale,opacity){
  c.save();c.globalCompositeOperation='screen';c.globalAlpha=opacity
  c.translate(0,y);c.scale(scale,scale*.29);c.fillStyle=c.createPattern(light,'repeat');c.fillRect(0,0,w/scale,N);c.restore()
  }
- ripples(0,h/240,.67)
- for(const {img,level,grass} of layers){
- const dx=h*(-.25+(.013+level**2*.005)*(sin(.27*t)+drift))
- c.drawImage(img,dx,0)
- if(level===1||level===3)ripples(h*(.5+level*.098),h/235,.23)
- if(level>=2)for(const [x,y,s] of grass){
- for(let j=-3;j<=3;j++){
- const X=x+dx,L=s*(1-.063*j*j),tip=X+j*s*.14+.16*L*sin(t*1.23+x+j*.28)
- c.fillStyle=['#14888b','#16a48e','#087875','#3aba96'][Math.abs(j)]
- c.beginPath();c.moveTo(X,y);c.quadraticCurveTo(X+j*s*.08-.08*s,y-L*.66,tip,y-L);c.quadraticCurveTo(X+j*s*.08+.09*s,y-L*.6,X+.02*s,y);c.fill()
+ ripples(0,h/240,.42)
+ // Keep the reef anchored during all pointer and touch input.
+ const H=Math.max(h,w*.525)
+ for(let i=0;i<layers.length;i++){
+ const img=layers[i]
+ if(!img.naturalWidth)continue
+ const x=w*.5-H
+ const y=h*[.59,.685,.82][i]-H*[.52,.68,.76][i]
+ c.globalAlpha=[.36,.86,1][i]
+ c.drawImage(img,x,y,2*H,H);c.globalAlpha=1
+ 
+ if(i>0)ripples(h*(.47+i*.14),h/256,.19)
+ if(i===2)for(let j=0;j<13;j++){
+ const X=w*((j*.382)%1)+x+H-w*.5,Y=h*(.97+.06*cos(j))
+ for(let k=-4;k<=4;k++){
+ const length=h*(.12+.103*cos(j*8+k*.28))*(1-.028*k*k)
+ const tilt=length*(k*.134+.125*sin(t*1.23+j+.18*k))
+ c.beginPath();c.moveTo(X,Y)
+ c.bezierCurveTo(X+tilt*.26,Y-length*.55,X+tilt-length*.12,Y-length*.81,X+tilt,Y-length)
+ c.quadraticCurveTo(X+tilt*.93+length*.055,Y-length*.55,X,Y)
+ c.fillStyle=['#18a39a','#08767a','#116275','#33b898'][Math.abs(k)%4];c.fill()
  }
  }
- if(level<2){c.fillStyle=level?'#148ba932':'#38c4c548';c.fillRect(0,0,w,h)}
  }
- const ray=c.createLinearGradient(0,0,0,h*.77);ray.addColorStop(0,'#eaffea21');ray.addColorStop(1,'#93fff900')
+ const ray=c.createLinearGradient(0,0,0,h*.88)
+ ray.addColorStop(0,'#fffbd729');ray.addColorStop(1,'#abffe900')
  c.fillStyle=ray
- for(let i=0;i<27;i++){
- const x=w*(i*.618%1)+h*.033*sin(t*.35+i),r=h*(.003+.036*(.5+.5*cos(i*42)))
- c.beginPath();c.moveTo(x,0);c.lineTo(x+r,0);c.lineTo(x+r*2-h*.31,h*.77);c.lineTo(x-h*.31,h*.77);c.fill()
+ for(let i=0;i<21;i++){
+ const x=w*(.45+.6*cos(i*4.8))+.013*h*sin(.37*t+i),r=h*(.006+.095*(.5+.5*cos(i*37))**4)
+ c.beginPath();c.moveTo(x,0);c.lineTo(x+r,0);c.lineTo(x+1.5*r-h*.43,h*.88);c.lineTo(x-h*.43,h*.88);c.fill()
  }
  for(let i=0;i<92;i++){
  const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(.019+i%5*.009))%1)
@@ -127,7 +91,7 @@ function paint(color,body=false){
  fragmentShader:`uniform vec3 ink;uniform float t;varying vec3 n,p;
  void main(){vec3 N=normalize(n),c=ink;
  ${body?`float stripe=min(min(abs(p.x-.32-.1*p.y*p.y)-.116,abs(p.x+.26+.16*p.z*p.z)-.145),abs(p.x+.84)-.074);
- if(stripe<.044)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3(1.,.98,.91);`:''}
+ if(stripe<.026)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3(1.,.98,.91);`:''}
  float d=dot(N,normalize(vec3(-.42,.88,.39)));
  c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(1.-abs(N.z),3.);
@@ -141,20 +105,20 @@ function oval(root,c,x,y,z,w,h,d,angle=0,geo=ball){
  let o=new T.Mesh(geo,paints.get(c));root.add(o);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=angle;return o
 }
 // Elliptical cross sections along the spine, from caudal peduncle to snout.
-const profile=new T.SplineCurve([[-1,.02],[-.96,.13],[-.79,.146],[-.54,.255],[-.24,.38],[.18,.426],[.49,.386],[.76,.276],[.95,.126],[1,.043],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
+const profile=new T.SplineCurve([[-1,.02],[-.96,.13],[-.79,.146],[-.54,.255],[-.24,.38],[.18,.426],[.49,.386],[.76,.253],[.95,.096],[1,.043],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
 const bodyGeo=ball.clone(),pos=bodyGeo.attributes.position
 for(let i=0;i<pos.count;i++){
  const x=pos.getX(i),u=(x+1)/2
  let lo=0,hi=1
  for(let k=0;k<14;k++){let mid=(lo+hi)/2;if(profile.getPoint(mid).x<x)lo=mid;else hi=mid}
  const radius=profile.getPoint(hi).y/Math.sqrt(Math.max(1e-7,1-x*x))
- pos.setXYZ(i,x,pos.getY(i)*radius-.062*u**5,pos.getZ(i)*radius*.63)
+ pos.setXYZ(i,x,pos.getY(i)*radius-.09*u**5,pos.getZ(i)*radius*.63)
 }
 bodyGeo.computeVertexNormals()
-paints.set('stripe',paint(0xf67212,true))
+paints.set('stripe',paint(0xe96310,true))
 function clown(){
  const root=group(scene),tail=group(root),fins=[],dark=0x191d29
- oval(root,'stripe',0,0,0,1,1,1,0,bodyGeo)
+ oval(root,'stripe',0,0,0,1,.92,.91,0,bodyGeo)
  tail.position.x=-.91
  function blade(parent,path){
  const shape=new T.Shape()
@@ -165,17 +129,17 @@ function clown(){
  geo.translate(0,0,-.013)
  geo.setIndex(Array.from({length:geo.attributes.position.count},(_,i)=>i))
  oval(parent,dark,0,0,0,1,1,1,0,geo)
- oval(parent,0xef660f,0,0,0,.87,.81,1.4,0,geo)
+ oval(parent,0xef660f,0,0,0,.927,.895,1.4,0,geo)
  }
- blade(tail,[[.045,.11],[-.17,.13,-.46,.42,-.55,.275],[-.64,.13,-.65,-.19,-.53,-.28],[-.4,-.39,-.21,-.14,.045,-.11]])
- blade(root,[[.5,.31],[.25,.69,.1,.49,-.07,.55],[-.39,.64,-.65,.51,-.72,.17],[-.6,.16,.2,.18,.5,.31]])
+ blade(tail,[[.045,.11],[-.17,.13,-.52,.39,-.6,.276],[-.55,.12,-.56,-.14,-.6,-.28],[-.49,-.38,-.21,-.14,.045,-.11]])
+ blade(root,[[.5,.31],[.37,.41,.33,.48,.22,.51],[.1,.48,.05,.54,-.16,.46],[-.32,.42,-.5,.55,-.72,.17],[-.6,.16,.2,.18,.5,.31]])
  blade(root,[[-.11,-.31],[-.3,-.49,-.68,-.54,-.71,-.18],[-.56,-.22,-.24,-.27,-.11,-.31]])
  for(const side of [-1,1]){
  const f=group(root);f.position.set(.24,-.03,.246*side);fins.push(f)
  blade(f,[[0,.044],[-.18,.087,-.4,.064,-.44,-.056],[-.45,-.19,-.32,-.26,-.24,-.22],[-.14,-.17,-.051,-.093,0,-.04]])
- oval(root,0xfab451,.69,.076,.179*side,.101,.106,.036)
- oval(root,0x101521,.695,.076,.19*side,.078,.081,.038)
- oval(root,0xfffeed,.725,.112,.224*side,.018,.019,.009)
+ oval(root,0xfab451,.695,.064,.157*side,.074,.075,.025)
+ oval(root,0x101521,.697,.065,.17*side,.055,.057,.027)
+ oval(root,0xfffeed,.717,.087,.195*side,.012,.012,.006)
  }
  return {root,tail,fins}
 }
@@ -189,7 +153,7 @@ function places(width,height,upper,lower,total){
  const fit=Math.min(span/Math.ceil(total/r)/4.35,H/r/1.98)
  if(fit>best){rows=r;best=fit}
  }
- const size=Math.min(best,.72,80/unit,width*.106/unit),dy=H/rows
+ const size=Math.min(best,.705,73/unit,width*.106/unit),dy=H/rows
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
@@ -197,9 +161,12 @@ function places(width,height,upper,lower,total){
  }
  return result
 }
+function project(width,height){
+ W=5*width/height
+ camera.left=-W;camera.right=W;camera.updateProjectionMatrix();camera.updateMatrixWorld()
+}
 function layout(){
- W=5*innerWidth/innerHeight
- camera.left=-W;camera.right=W;camera.updateProjectionMatrix()
+ project(innerWidth,innerHeight)
  renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight)
  if(bg.width!==innerWidth||bg.height!==innerHeight)habitat()
  const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
@@ -222,20 +189,47 @@ function animate(ms){
  })
  renderer.render(scene,camera)
 }
-const music=new Audio('tide.mp3');music.loop=true;music.volume=.36
-let ctx,enabled=false
+const habitats={reef:{score:'tide.mp3'}}
+const music=new Audio(habitats.reef.score);music.loop=true;music.volume=.36
+function preference(key){
+ try{return localStorage.getItem('reef.'+key)==='true'}catch{return false}
+}
+function reflect(id,on){
+ const button=$('#'+id)
+ button.setAttribute('aria-pressed',String(on))
+ button.title=button.getAttribute('aria-label')+(on?' on':' off')
+ try{localStorage.setItem('reef.'+id,String(on))}catch{}
+}
+let ctx,enabled=preference('sound'),playing=preference('music')
+function updateSound(){
+ reflect('sound',enabled)
+ $('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 5Q25 12 18 19':'M15 9L22 16M22 9L15 16')
+}
+function startMusic(){
+ if(playing&&music.paused)music.play().catch(error=>{
+ if(error.name==='NotSupportedError'){playing=false;reflect('music',false)}
+ })
+}
+updateSound();reflect('music',playing)
+document.addEventListener('click',event=>{
+ if(!event.target.closest('#music'))startMusic()
+},true)
+$('#music').onclick=()=>{
+ playing=!playing;reflect('music',playing)
+ if(playing)startMusic();else music.pause()
+}
 function pop(freq,delay=0){
  if(!enabled)return
+ ctx??=new AudioContext();ctx.resume()
  const s=ctx.currentTime+delay,o=ctx.createOscillator(),g=ctx.createGain()
  o.frequency.setValueAtTime(freq,s);o.frequency.exponentialRampToValueAtTime(freq*1.65,s+.11)
  g.gain.setValueAtTime(.001,s);g.gain.linearRampToValueAtTime(.08,s+.012);g.gain.exponentialRampToValueAtTime(.001,s+.19)
  o.connect(g).connect(ctx.destination);o.start(s);o.stop(s+.21)
 }
 $('#sound').onclick=()=>{
- ctx??=new AudioContext();ctx.resume();enabled=!enabled
- $('#sound').setAttribute('aria-pressed',enabled)
- $('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 5Q25 12 18 19':'M15 9L22 16M22 9L15 16')
- if(enabled){music.play();pop(480)}else music.pause()
+ enabled=!enabled;updateSound()
+ if(enabled)pop(480)
+ else ctx?.suspend()
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
 function round(){
@@ -314,7 +308,7 @@ function software(){
  if(geo===bodyGeo){
  const stripe=A*data[a+4]+B*data[b+4]+D*data[d+4]
  if(stripe<0){red=255;g=254;blue=240}
- else if(stripe<.044){red=30;g=26;blue=49}
+ else if(stripe<.026){red=30;g=26;blue=49}
  }
  const light=A*data[a+3]+B*data[b+3]+D*data[d+3]
  if(light<-.07){red*=.82;g*=.65;blue*=.83}
