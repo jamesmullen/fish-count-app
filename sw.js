@@ -1,5 +1,5 @@
 // Fish Count service worker.
-const CACHE = 'fish-count-v4';
+const CACHE = 'fish-count-v5';
 const ASSETS = [
   './',
   './index.html',

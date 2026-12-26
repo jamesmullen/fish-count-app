@@ -10,6 +10,7 @@
 
   const $ = (id) => document.getElementById(id);
   const tank = $("tank"), school = $("school"), fx = $("fx"), pad = $("pad");
+  const bubblesEl = $("bubbles");
   const promptEl = $("prompt"), starsEl = $("stars"), starCountEl = $("star-count");
   const banner = $("banner"), bannerText = $("banner-text"), btnNext = $("btn-next");
 
@@ -545,6 +546,22 @@
   }
   window.addEventListener("resize", onResize);
   if (window.ResizeObserver) new ResizeObserver(onResize).observe(school);
+
+  // ---------- gentle ambient rising bubbles ----------
+  (function makeBubbles() {
+    if (!bubblesEl) return;
+    for (let i = 0; i < 14; i++) {
+      const b = document.createElement("i");
+      const size = 8 + Math.random() * 22;
+      b.style.width = b.style.height = size.toFixed(1) + "px";
+      b.style.left = (Math.random() * 100).toFixed(1) + "%";
+      b.style.setProperty("--rise", (420 + Math.random() * 300).toFixed(0) + "px");
+      const dur = 7 + Math.random() * 7;
+      b.style.animationDuration = dur.toFixed(1) + "s";
+      b.style.animationDelay = (-Math.random() * dur).toFixed(1) + "s";
+      bubblesEl.appendChild(b);
+    }
+  })();
 
   // ---------- tap a fish: sparkle + bubbles ----------
   school.addEventListener("pointerdown", (e) => {
