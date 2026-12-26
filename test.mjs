@@ -34,6 +34,13 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
  assert(Math.abs(unit.x*w-unit.y*h)<1e-6)
  const slots=places(w,h,top,bottom,n)
  assert.equal(slots.length,n)
+ const largest=Math.max(...slots.map(f=>f.size))
+ assert.equal(new Set(slots.map(f=>f.z)).size,Math.min(3,n))
+ assert.equal(new Set(slots.map(f=>f.size)).size,Math.min(3,n))
+ for(const f of slots){
+  const ratio=new Map([[3,1],[.5,.82],[-2,.65]]).get(f.z)
+  assert(Math.abs(f.size/largest-ratio)<1e-6)
+ }
  for(const {x,y,size,range} of slots){
  assert(size>0&&range>=0)
  for(const sign of [-1,1]){

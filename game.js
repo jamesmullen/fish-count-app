@@ -208,9 +208,11 @@ function places(width,height,upper,lower,total){
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
- for(let j=0;j<n;j++){const index=result.length,layer=(index*3+Math.floor(index/5))%5
- const bodySize=size*(1-.022*layer-.022*(index%2))
- result.push({size:bodySize,z:3-1.25*layer,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:Math.min(dx*.5-1.77*size,4.6*size)})}
+ for(let j=0;j<n;j++){
+ // Cycle through near, far and middle, shifting the order every three fish.
+ const index=result.length,layer=(2*index+Math.floor(index/3))%3
+ const bodySize=size*[1,.82,.65][layer]
+ result.push({size:bodySize,z:3-2.5*layer,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:Math.min(dx*.5-1.77*size,4.6*size)})}
  }
  return result
 }
@@ -234,7 +236,8 @@ window.addEventListener('pointerdown',event=>{
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
  const hit=school.slice(0,count).sort((a,b)=>b.z-a.z).find(f=>{
   const p=f.root.position,k=f.size
-  return ((x-p.x)/(k*1.51+.09))**2+((y-p.y)/(k*.64+.09))**2<=1
+  const minRadius=22*10/innerHeight
+  return ((x-p.x)/Math.max(minRadius,k*1.51+.09))**2+((y-p.y)/Math.max(minRadius,k*.64+.09))**2<=1
  })
  if(!hit)return
  const start=hit.root.position.x,limit=5*innerWidth/innerHeight-1.8*hit.size
