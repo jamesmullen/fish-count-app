@@ -133,18 +133,58 @@ export function seabed(){
   }
   for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>16?1:z>10?2:3)
  }
+ // Rings in local radius/height coordinates. Tilt the crowns toward the viewer.
+ function colony(x,y,z,size,kind){
+  const lod=z>16?8:z>11?12:20
+  function grow(cx,cz,s,lean,tilt,rings,sides=lod){
+   let prev
+   for(let j=0;j<rings.length;j++){
+    const [r,h,ink]=rings[j],before=rings[max(0,j-1)],after=rings[min(rings.length-1,j+1)]
+    const dh=after[1]-before[1],dr=after[0]-before[0]
+    const row=Array.from({length:sides},(_,i)=>{
+     const a=tau*i/sides,c=cos(a),b=sin(a)
+     const R=r*(1+.052*cos(5*a+cx)+.023*sin(9*a))
+     return vertex(x+size*(cx+s*(R*c+h*lean)),y+size*s*(h+tilt*R*b),z+size*(cz+s*R*b),
+      dh*c,-dr-lean*c*dh,-dh*b-tilt*dr)
+    })
+    if(prev)strip(prev,row,ink|0x2000000)
+    prev=row
+   }
+  }
+  if(kind==='table'){
+   for(const [cx,cz,s] of [[-.22,.19,.79],[.39,-.28,.51],[-.48,-.32,.38]]){
+    grow(cx,cz,s,.04,.13,[[.19,-.68],[.15,.32,0x994952],[.62,.51,0xb75856],[1,.59,0xe98157],[.99,.66,0xffdb96],[.65,.7,0xffa463],[.001,.72,0xffa463]],lod*3)
+    for(let i=0;i<lod*2;i++){
+     const a=i*2.4,d=.91*Math.sqrt(i/(lod*2))
+     grow(cx+s*(.03+d*cos(a)),cz+s*d*sin(a),s,0,0,[[.065,.58+.13*d*sin(a)],[.052,.75+.13*d*sin(a)-.05*d,0xffaf75],[.01,.79+.13*d*sin(a)-.05*d,0xffdf9d]],5)
+    }
+   }
+  }else if(kind==='finger'){
+   for(let i=0;i<16;i++){
+    const a=i*2.4,d=Math.sqrt(i/16)
+    grow(.58*d*cos(a),.56*d*sin(a),1.13-.37*d+.16*cos(i*4),.32*d*cos(a),0,
+     [[.23,-.42],[.21,.36,0x7854bc],[.164,.78,0x9761d5],[.16,.92,0xaf7aed],[.115,1.02,0xc99dfc],[.003,1.06,0xe4ceff]])
+   }
+  }else{
+   for(let i=0;i<10;i++){
+    const a=i*2.4,d=Math.sqrt(i/10)
+    grow(.65*d*cos(a),.77*d*sin(a),1.1-.34*d+.16*sin(a),.29*d*cos(a),.48,
+     [[.13,-.48],[.115,.46,0x256681],[.27,.65,0x199d91],[.33,.82,0x28d4ac],[.29,.94,0x71f6c3],[.18,.96,0xbbffbd],[.108,.87,0x3dd7ab],[.001,.84,0x136f72]])
+   }
+  }
+ }
  function mushroom(x,y,z,size){
   const ink=pick([0xfc8840,0xfa5269,0xe8ba52])
   const rad=size*.65,segments=z>12?44:112
   // Seat the underside below the sampled rock, with a raised, ribbed oral disc.
   let prev
-  for(const [f,h] of [[.001,-.19],[.44,-.12],[.94,.16],[1,.23],[.94,.32],[.65,.49],[.32,.55],[.12,.51],[.001,.38]]){
+  for(const [f,h] of [[.001,-.19],[.65,-.14],[.96,-.04],[1,.08],[.98,.28],[.92,.46],[.81,.64],[.65,.8],[.45,.91],[.26,.97],[.12,.94],[.001,.82]]){
    const row=Array.from({length:segments},(_,i)=>{
-    const a=tau*i/segments,r=f*rad*(1+.023*cos(5*a)),ridge=i%2?.69:-.69
-    return vertex(x+r*cos(a),y+rad*(h+.045*(i%2)*f+.39*f*sin(a)),z+r*sin(a),
-     cos(a)*f-sin(a)*ridge,.91,.39-sin(a)*f-cos(a)*ridge)
+    const a=tau*i/segments,r=f*rad*(1+.023*cos(5*a)),ridge=(i%2?.31:-.31)*f
+    return vertex(x+r*cos(a),y+rad*(h+.022*(i%2)*f+.09*f*sin(a)),z+r*sin(a),
+     cos(a)*f-sin(a)*ridge,max(.08,h),.09-sin(a)*f-cos(a)*ridge)
    })
-   if(prev)strip(prev,row,(f<.01?0x802936:h===.23?0xffdf9a:ink)|0x2000000)
+   if(prev)strip(prev,row,(f<.01?0x802936:h===.08?0xffdf9a:ink)|0x2000000)
    prev=row
   }
  }
@@ -188,7 +228,7 @@ export function seabed(){
   sw=Math.ceil(width/2);sh=Math.ceil(height/2)
   mask=new Float32Array(sw*sh);raw=mask.slice();scratch=mask.slice();
   worldX=buf();worldY=buf();fog=buf();protectedArea=new Uint8Array(depth.length)
-  const sites=[],caps=[],branches=[];
+  const sites=[];
   top=new Float32Array(M*M).fill(-10)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
    const j=y*width+x,z=4.4*lens/(y-height*.41)
@@ -205,10 +245,8 @@ export function seabed(){
      const X=x+w*k*.54,Y=y-.38+rand()*.24,D=z-w*.37
      rock(X,Y-.58,D,w*.53,.74)
      if(Z<30){
-      const species=Z>16?pick([plates,coral]):pick([plates,coral,mushroom,halimeda])
-      const site={species,X,Y,D,size:.64+rand()*.71}
-      if(species===coral)branches.push(site)
-      else if(k===0||Z===8&&k===-1)sites.push(site)
+      // Preserve the seeded terrain sequence when changing the planting plan.
+      rand();rand()
      }
      if(Z<17&&rand()<.64)grass(X,Y-.36,D-.54,1.04+rand()*.85)
     }
@@ -217,22 +255,53 @@ export function seabed(){
   }
   for(let x=-width*4/lens;x<width*4/lens;x+=1.15)grass(x,-4.57,7.4,1.2+rand()*1.25)
   for(const side of [-1,1])grass(side*.435*width*6.6/lens-.25,-4.42,6.6,2.1)
-  // Two focal colonies leave a quiet middle for counting.
-  for(const side of [-1,1]){
-   const target=side*width/lens*(side<0?.13:.39)
-   const rank=s=>abs(s.X/s.D-target)+abs(s.D-(side<0?11:16))*.033
-   const focal=branches.filter(s=>s.X*side>0&&abs(s.X/s.D)<width/lens*.46).sort((a,b)=>rank(a)-rank(b))[0]
-   if(focal)sites.push({...focal,size:side<0?1.53:1.07})
+  // Snap each colony to a visible, upward-facing rock shelf before planting.
+  const colonyScale=min(1,width/height*.92)
+  function plant(species,u,v,r,parent){
+   let best,score=Infinity
+   const radius=r*height*colonyScale
+   if(parent){
+    u=(parent.x+u*parent.radius)/width
+    v=(parent.y+v*parent.radius)/height
+   }
+   for(let y=floor(.39*height);y<height*.84;y+=3)for(let x=3;x<width-3;x+=3){
+    const j=y*width+x,D=depth[j]
+    if(D>28||ny[j]<.44||color[j]===0xb5d6b5)continue
+    const cost=(x-u*width)**2+(y-v*height)**2
+    if(parent&&(abs(y-parent.y)>parent.radius*.55||abs(D-parent.D)>1.8||cost>parent.radius**2))continue
+    if(cost>=score||x<radius||width-x<radius)continue
+    const X=(x-width*.5)*D/lens,Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
+    if(abs(height*.41-Y*lens/D-y)>5)continue
+    if(sites.some(s=>Math.hypot(s.x-x,s.y-y)<(radius+s.radius)*(s===parent?.60:.83)))continue
+    score=cost
+    best={species,X,Y,D,size:radius*D/lens,x,y,radius}
+   }
+   if(best)sites.push(best)
+   return best
   }
-  // Keep some segmented algae among the quieter rock ledges.
-  const ledge=branches.find(b=>b.D>13&&abs(b.X/b.D)<.16)
-  if(ledge)sites.push({...ledge,species:halimeda,size:.84})
-  // Sample before drawing any coral so only rock surfaces can support discs.
-  for(const site of sites){
-   const {X,D,size}=site
-   site.Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
-   if(site.Y>-9&&site.species===mushroom)caps.push(site)
+  const stag=plant(coral,.31,.65,.142)
+  const algae=plant(halimeda,.66,.69,.115)
+  plant(plates,.13,.78,.105)
+  const dome=plant(mushroom,.82,.765,.121)
+  const far=plant(coral,.86,.55,.083)
+  plant((...p)=>colony(...p,'table'),.45,.65,.111)
+  plant((...p)=>colony(...p,'finger'),.11,.56,.088)
+  plant((...p)=>colony(...p,'trumpet'),.55,.78,.089)
+  if(stag){
+   plant(mushroom,1.08,.05,.071,stag)
+   plant(halimeda,-1.07,-.15,.061,stag)
+   plant(coral,.72,-.66,.058,stag)
   }
+  if(dome){
+   plant(mushroom,-1.08,.14,.065,dome)
+   plant(mushroom,.99,-.24,.05,dome)
+  }
+  if(far){
+   plant((...p)=>colony(...p,'table'),-1.08,.13,.055,far)
+   plant(coral,1.07,.16,.052,far)
+   plant(coral,-.66,-.77,.035,far)
+  }
+  if(algae)plant(halimeda,-.98,.06,.047,algae)
   // Caulerpa, with paired pinnules and a flexible central rachis.
   for(const [offset,z] of [[-.21,7.2],[.28,9.1],[.42,12.6],[-.14,11.8],[.18,15]]){
    for(let i=-2;i<=2;i++){
@@ -243,8 +312,7 @@ export function seabed(){
    }
   }
   for(const {species,X,Y,D,size} of sites)if(Y>-9){
-   const hero=species===plates&&D<13&&abs(X/D)>.19*width/lens
-   species(X,Y,D,hero?size*(X<0?1.41:.69):size)
+   species(X,Y,D,size)
   }
   // Place tufts on the visible sand plane only. Reproject each root
   // and reject it if a rock, coral or the edge of the viewport covers it.
@@ -253,6 +321,7 @@ export function seabed(){
   const roots=[]
   for(let trial=0;trial<1200&&roots.length<12;trial++){
    const col=floor(rand()*width),row=floor(height*(.63+.366*rand()))
+   if(algae&&abs(col-algae.x)<algae.radius*1.12&&row<algae.y+height*.18)continue
    const idx=row*width+col
    if(color[idx]!==0xb5d6b5||roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*.067))continue
    const Z=depth[idx],X=(col-width*.5)*Z/lens
