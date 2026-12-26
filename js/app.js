@@ -4,15 +4,21 @@
   "use strict";
 
   const SPECIES = window.SPECIES || [];
+  const HABITATS = window.HABITATS || {};
+  // James picked steady lanes and the calm school parade. Normal rounds draw from this bag.
+  const PATTERNS = ["lanes", "parade"];
+
   const $ = (id) => document.getElementById(id);
   const tank = $("tank"), school = $("school"), fx = $("fx"), pad = $("pad");
   const promptEl = $("prompt"), starsEl = $("stars"), starCountEl = $("star-count");
   const banner = $("banner"), bannerText = $("banner-text"), btnNext = $("btn-next");
-  const bubblesEl = $("bubbles");
 
   const AUTO_NEXT_MS = 2600;
-  const MARGIN = 6;       // px between a fish box and the tank edge
-  const GAP = 5;          // px of clear space kept between fish boxes
+  const MARGIN = 6;           // px between a fish box and the tank edge
+  const GAP = 5;              // px of clear space kept between fish boxes
+  const SWIM_FRAMES = 8;
+  const TURN_ANIM_SEC = 0.34; // duration of the 6-frame turn keyframe animation
+  const TURN_COOLDOWN = 0.85; // s: prevents rapid direction flicker
 
   // ---------- shuffled bags so counts and species spread out evenly ----------
   function shuffled(arr) {
@@ -28,14 +34,11 @@
     return function next() {
       const last = lastOf();
       if (!bag.length) bag = shuffled(items);
-      // Prefer an item that is not the one just shown, even if a test hook set the round.
       let idx = -1;
       for (let i = bag.length - 1; i >= 0; i--) {
         if (bag[i] !== last) { idx = i; break; }
       }
       if (idx < 0) {
-        // Everything left in this bag matches the previous item: start the next bag,
-        // and keep the leftover for later so it is not dropped.
         const leftover = bag;
         bag = shuffled(items);
         for (let i = bag.length - 1; i >= 0; i--) {
@@ -53,6 +56,8 @@
     round: 0,
     count: 0,
     species: null,
+    habitat: "reef",
+    pattern: "lanes",
     solved: false,
     wrong: new Set(),
     stars: 0,
@@ -60,11 +65,27 @@
     nextTimer: null,
   };
 
-  let lastCount = null, lastSlug = null;
+  let lastCount = null, lastSlug = null, lastHabitat = null, lastPattern = null;
   const nextCount = makeBag([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], () => lastCount);
   const nextSpecies = makeBag(SPECIES.map((s) => s.slug), () => lastSlug);
-
+  const nextPattern = makeBag(PATTERNS, () => lastPattern);
   const bySlug = (slug) => SPECIES.find((s) => s.slug === slug) || SPECIES[0];
+
+  function pickHabitat(sp, forced) {
+    if (forced && HABITATS[forced]) return forced;
+    const list = (sp && sp.habitats && sp.habitats.length) ? sp.habitats : ["reef"];
+    if (list.length === 1) return list[0];
+    const diff = list.filter((h) => h !== lastHabitat);
+    const pool = diff.length ? diff : list;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function applyHabitat(id) {
+    const hab = HABITATS[id] ? id : "reef";
+    state.habitat = hab;
+    lastHabitat = hab;
+    tank.dataset.habitat = hab;
+  }
 
   // ---------- number pad ----------
   const buttons = [];
@@ -80,69 +101,88 @@
     buttons.push(b);
   }
 
-  // ---------- background bubbles ----------
-  (function makeBubbles() {
-    for (let i = 0; i < 14; i++) {
-      const b = document.createElement("i");
-      const size = 8 + Math.random() * 22;
-      b.style.width = b.style.height = size.toFixed(1) + "px";
-      b.style.left = (Math.random() * 100).toFixed(1) + "%";
-      b.style.setProperty("--rise", (420 + Math.random() * 300).toFixed(0) + "px");
-      const dur = 7 + Math.random() * 7;
-      b.style.animationDuration = dur.toFixed(1) + "s";
-      b.style.animationDelay = (-Math.random() * dur).toFixed(1) + "s";
-      bubblesEl.appendChild(b);
-    }
-  })();
-
-  // ---------- image loading (natural sizes per species) ----------
+  // ---------- sprite sheet loading (natural single-frame aspect per species) ----------
   const images = {};
   function loadSpecies(sp) {
     if (images[sp.slug]) return images[sp.slug];
-    const img = new Image();
-    img.src = "img/fish/" + sp.slug + ".webp";
-    const rec = { img, ready: false, aspect: 1.7, waiters: [] };
+    const swimImg = new Image();
+    swimImg.src = "img/fish-anim/" + sp.slug + "-swim.webp";
+    const turnImg = new Image();
+    turnImg.src = "img/fish-anim/" + sp.slug + "-turn.webp";
+    const rec = { img: swimImg, turnImg, ready: false, aspect: 1.5, waiters: [] };
     const done = () => {
-      rec.ready = img.naturalWidth > 0;
-      if (rec.ready) rec.aspect = img.naturalWidth / img.naturalHeight;
+      rec.ready = swimImg.naturalWidth > 0 && swimImg.naturalHeight > 0;
+      if (rec.ready) rec.aspect = (swimImg.naturalWidth / SWIM_FRAMES) / swimImg.naturalHeight;
       rec.waiters.splice(0).forEach((fn) => fn());
     };
-    if (img.complete && img.naturalWidth) done();
-    else { img.addEventListener("load", done); img.addEventListener("error", done); }
+    if (swimImg.complete && swimImg.naturalWidth) done();
+    else { swimImg.addEventListener("load", done); swimImg.addEventListener("error", done); }
     images[sp.slug] = rec;
     return rec;
   }
   SPECIES.forEach(loadSpecies);
 
   // ---------- swimming school ----------
-  let fish = [];          // { el, img, x, y, vx, vy, w, h, dir, face, phase, bobAmp, bobRate, speed }
+  let fish = [];
   let tankW = 0, tankH = 0;
-  let sizeScale = 1;      // shrinks if the school cannot be separated at the chosen size
+  let paradeDir = 1;
+  let lastParadeTurn = -10;
 
   function measureTank() {
     tankW = school.clientWidth;
     tankH = school.clientHeight;
   }
 
-  // Fish size: big for 1–3 fish, gracefully smaller for 8–10, always crisp.
-  function chooseSize(count, aspect) {
-    const byCount = { 1: 1.0, 2: 0.92, 3: 0.84, 4: 0.76, 5: 0.70, 6: 0.65, 7: 0.60, 8: 0.56, 9: 0.53, 10: 0.50 }[count] || 0.5;
-    let w = Math.min(tankW * 0.62, tankH * 0.62 * aspect) * byCount;
-    // Area budget: the fish boxes plus their gaps should use at most ~40% of the tank,
-    // which leaves room for the school to swim without crowding.
-    const budget = (tankW * tankH * 0.40) / count;
-    const wBudget = Math.sqrt(budget * aspect);
-    w = Math.min(w, wBudget * 1.08);
-    let h = w / aspect;
-    // Tall fish (seahorse): cap height so several fit vertically.
-    // Crowded schools of tall fish (8–10) get a slightly lower cap so all of them
-    // have room to swim past each other; they stay big and easy to count.
+  // Pick a clean (cols, rows) grid and fish size so every row has open swimming lane room
+  // and fish never cross rows or overlap, even at count=10 on iPhone SE.
+  function planLanes(count, aspect) {
+    const innerW = Math.max(40, tankW - 2 * MARGIN);
+    const innerH = Math.max(40, tankH - 2 * MARGIN);
+    const byCount = { 1: 1.0, 2: 0.90, 3: 0.82, 4: 0.74, 5: 0.68, 6: 0.63, 7: 0.58, 8: 0.54, 9: 0.51, 10: 0.48 }[count] || 0.48;
     const tall = aspect < 0.9;
-    const maxH = tankH * (count <= 3 ? 0.62 : count <= 6 ? 0.40 : (tall && count >= 8 ? 0.21 : 0.30));
-    if (h > maxH) { h = maxH; w = h * aspect; }
-    const maxW = tankW * (count <= 2 ? 0.70 : 0.46);
-    if (w > maxW) { w = maxW; h = w / aspect; }
-    return { w, h };
+
+    let best = null;
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      // Prefer calm horizontal lanes: cap columns at 4 for normal fish, 5 for tall seahorses
+      if (!tall && cols > 3 && count <= 10) continue;
+      if (tall && cols > 5) continue;
+
+      const cellW = innerW / cols;
+      const cellH = innerH / rows;
+
+      // Reserve horizontal swim slack in each lane so fish can glide smoothly and turn around
+      const minLaneSlack = cols === 1 ? Math.min(innerW * 0.34, 120) : Math.max(66, cols * 26);
+      const maxWFromLane = (innerW - minLaneSlack - (cols - 1) * GAP) / cols;
+      const maxHFromRow = cellH - GAP - 2;
+      if (maxWFromLane < 22 || maxHFromRow < 22) continue;
+
+      let w = Math.min(innerW * 0.62, innerH * 0.62 * aspect) * byCount;
+      w = Math.min(w, maxWFromLane, maxHFromRow * aspect);
+      let h = w / aspect;
+      const maxH = innerH * (count <= 3 ? 0.56 : count <= 6 ? 0.36 : (tall ? 0.25 : 0.26));
+      if (h > maxH) { h = maxH; w = h * aspect; }
+      const maxW = innerW * (count <= 2 ? 0.64 : 0.44);
+      if (w > maxW) { w = maxW; h = w / aspect; }
+
+      const slack = innerW - cols * w - (cols - 1) * GAP;
+      // Score balances generous fish visibility with open lane travel distance
+      const score = Math.sqrt(w * h) * (0.7 + 0.3 * Math.min(1, slack / 110));
+      if (!best || score > best.score) {
+        best = { cols, rows, cellW, cellH, w, h, score };
+      }
+    }
+
+    if (!best) {
+      const cols = Math.min(count, Math.max(1, Math.round(Math.sqrt(count))));
+      const rows = Math.ceil(count / cols);
+      const cellW = innerW / cols, cellH = innerH / rows;
+      let h = Math.max(20, cellH - GAP - 4);
+      let w = h * aspect;
+      if (w > cellW - GAP - 8) { w = Math.max(20, cellW - GAP - 8); h = w / aspect; }
+      best = { cols, rows, cellW, cellH, w, h };
+    }
+    return best;
   }
 
   function clearSchool() {
@@ -150,74 +190,138 @@
     school.innerHTML = "";
   }
 
+  function triggerTurnAnim(f, newDir, t) {
+    // Turn sheet goes Frame 0 (facing LEFT) -> Frame 5 (facing RIGHT).
+    // Turning to RIGHT (+1): scaleX(1) plays left -> right.
+    // Turning to LEFT (-1): scaleX(-1) plays right -> left.
+    f.turnWrap.style.transform = newDir > 0 ? "scaleX(1)" : "scaleX(-1)";
+    f.el.classList.add("turning");
+    f.turnImg.classList.remove("play");
+    void f.turnImg.offsetWidth;
+    f.turnImg.classList.add("play");
+    f.turningUntil = t + TURN_ANIM_SEC;
+    // Update underlying swim direction immediately so when turn finishes it matches seamlessly
+    f.swimWrap.style.transform = newDir > 0 ? "scaleX(-1)" : "scaleX(1)";
+  }
+
+  function turnFish(f, t) {
+    f.dir = -f.dir;
+    f.vx = f.dir * f.speed;
+    f.lastTurn = t;
+    f.pendingTurnAt = null;
+    triggerTurnAnim(f, f.dir, t);
+  }
+
   function buildSchool(count, sp) {
     clearSchool();
     measureTank();
     const rec = loadSpecies(sp);
-    const aspect = rec.aspect || 1.7;
-    sizeScale = 1;
-    const base = chooseSize(count, aspect);
-    for (let i = 0; i < count; i++) {
-      const el = document.createElement("div");
-      el.className = "swimmer";
-      el.dataset.index = String(i);
-      const img = document.createElement("img");
-      img.src = "img/fish/" + sp.slug + ".webp";
-      img.alt = "";
-      img.draggable = false;
-      el.appendChild(img);
-      school.appendChild(el);
-      const dir = Math.random() < 0.5 ? -1 : 1;
-      fish.push({
-        el, img,
-        x: 0, y: 0, vx: 0, vy: 0,
-        w: base.w, h: base.h,
-        dir,
-        face: dir === (sp.facesRight ? 1 : -1) ? 1 : -1,
-        phase: Math.random() * Math.PI * 2,
-        bobAmp: 3 + Math.random() * 2.5,
-        bobRate: 1.6 + Math.random() * 0.8,
-        speed: 26 + Math.random() * 12,
-        turn: 0,
-        happy: 0,
-        passSide: Math.random() < 0.5 ? -1 : 1,
-        lastTurn: -10,
-        slowT: 0,
-        slide: 0,
-        slideFor: null,
-      });
+    const aspect = rec.aspect || 1.5;
+    const plan = planLanes(count, aspect);
+    const innerW = Math.max(40, tankW - 2 * MARGIN);
+    const innerH = Math.max(40, tankH - 2 * MARGIN);
+
+    // Distribute fish evenly across rows (e.g. 10 fish in 4 rows -> 3, 3, 2, 2)
+    const rowCounts = [];
+    const basePerRow = Math.floor(count / plan.rows);
+    const extra = count % plan.rows;
+    for (let r = 0; r < plan.rows; r++) rowCounts.push(basePerRow + (r < extra ? 1 : 0));
+
+    paradeDir = Math.random() < 0.5 ? 1 : -1;
+    lastParadeTurn = -10;
+
+    let idx = 0;
+    for (let r = 0; r < plan.rows; r++) {
+      const rc = rowCounts[r];
+      const cellW = innerW / rc;
+      const cellH = innerH / plan.rows;
+      const laneY = MARGIN + cellH * (r + 0.5);
+
+      for (let c = 0; c < rc; c++) {
+        const el = document.createElement("div");
+        el.className = "swimmer";
+        el.dataset.index = String(idx);
+
+        const bobEl = document.createElement("div");
+        bobEl.className = "sprite-bob";
+
+        const clipEl = document.createElement("div");
+        clipEl.className = "sprite-clip";
+
+        const swimWrap = document.createElement("div");
+        swimWrap.className = "swim-wrap";
+        const swimImg = document.createElement("img");
+        swimImg.className = "swim-strip";
+        swimImg.src = "img/fish-anim/" + sp.slug + "-swim.webp";
+        swimImg.alt = "";
+        swimImg.draggable = false;
+        swimWrap.appendChild(swimImg);
+
+        const turnWrap = document.createElement("div");
+        turnWrap.className = "turn-wrap";
+        const turnImg = document.createElement("img");
+        turnImg.className = "turn-strip";
+        turnImg.src = "img/fish-anim/" + sp.slug + "-turn.webp";
+        turnImg.alt = "";
+        turnImg.draggable = false;
+        turnWrap.appendChild(turnImg);
+
+        clipEl.appendChild(swimWrap);
+        clipEl.appendChild(turnWrap);
+        bobEl.appendChild(clipEl);
+        el.appendChild(bobEl);
+        school.appendChild(el);
+
+        // Alternate initial headings in lanes so kids see both left & right swimmers and natural head-on turns
+        let dir;
+        if (state.pattern === "parade") dir = paradeDir;
+        else dir = ((r + c) % 2 === 0) ? 1 : -1;
+
+        const speed = 30 + (idx % 4) * 3.5 + Math.random() * 3;
+        const swimDur = Math.max(0.72, Math.min(1.12, 34 / speed));
+        swimImg.style.setProperty("--swim-dur", swimDur.toFixed(2) + "s");
+        swimImg.style.setProperty("--swim-delay", (-Math.random() * swimDur).toFixed(2) + "s");
+        swimWrap.style.transform = dir > 0 ? "scaleX(-1)" : "scaleX(1)";
+
+        const homeX = MARGIN + cellW * (c + 0.5);
+        const jitterX = (Math.random() - 0.5) * Math.max(0, cellW - plan.w - GAP) * 0.35;
+        const startX = Math.min(tankW - MARGIN - plan.w / 2, Math.max(MARGIN + plan.w / 2, homeX + jitterX));
+
+        const laneBobAmp = Math.min(5.0, Math.max(1.5, (cellH - plan.h - GAP) * 0.34));
+
+        fish.push({
+          el, bobEl, swimWrap, turnWrap, img: swimImg, turnImg,
+          row: r, col: c, rowCount: rc,
+          cellW, cellH,
+          homeX, homeY: laneY, laneY, laneBobAmp,
+          x: startX, y: laneY,
+          vx: dir * speed, vy: 0,
+          w: plan.w, h: plan.h,
+          dir,
+          face: dir > 0 ? -1 : 1,
+          phase: Math.random() * Math.PI * 2,
+          bobAmp: 2.2 + Math.random() * 1.6,
+          bobRate: 1.5 + Math.random() * 0.6,
+          speed,
+          lastTurn: -10,
+          turningUntil: -1,
+          pendingTurnAt: null,
+          nextHoverTurn: 2.4 + idx * 0.75 + Math.random() * 1.6,
+          blockedT: 0,
+        });
+        idx += 1;
+      }
     }
+
     el_size();
-    placeApart();
-    for (let k = 0; k < 60; k++) separate(true);
-    render(0);
+    enforceRowSeparation();
+    render(simTime);
   }
 
   function el_size() {
     fish.forEach((f) => {
       f.el.style.width = f.w.toFixed(1) + "px";
       f.el.style.height = f.h.toFixed(1) + "px";
-    });
-  }
-
-  // Start on a loose jittered grid so the fish begin well spread out.
-  function placeApart() {
-    const n = fish.length;
-    if (!n) return;
-    const w = fish[0].w, h = fish[0].h;
-    const cols = Math.max(1, Math.min(n, Math.round(Math.sqrt(n * (tankW / Math.max(1, tankH)) * ((h + GAP) / (w + GAP))))));
-    const rows = Math.ceil(n / cols);
-    const order = shuffled(fish.map((_, i) => i));
-    const cellW = tankW / cols, cellH = tankH / rows;
-    order.forEach((fi, k) => {
-      const f = fish[fi];
-      const c = k % cols, r = Math.floor(k / cols);
-      const cx = cellW * (c + 0.5) + (Math.random() - 0.5) * Math.max(0, cellW - w - 2 * MARGIN) * 0.5;
-      const cy = cellH * (r + 0.5) + (Math.random() - 0.5) * Math.max(0, cellH - h - 2 * MARGIN) * 0.5;
-      f.x = cx; f.y = cy;
-      clampFish(f);
-      f.vx = f.dir * f.speed;
-      f.vy = (Math.random() - 0.5) * 10;
     });
   }
 
@@ -228,252 +332,190 @@
     f.y = maxY < minY ? tankH / 2 : Math.min(maxY, Math.max(minY, f.y));
   }
 
-  // Push overlapping (or nearly overlapping) boxes apart along the axis of least overlap.
-  // Position only: separation never touches velocity, so meeting another fish can
-  // never cancel a fish's cruise. Returns true if any pair was too close.
-  function separate(hard) {
-    let touched = false;
-    const n = fish.length;
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const a = fish[i], b = fish[j];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const px = (a.w + b.w) / 2 + GAP - Math.abs(dx);
-        const py = (a.h + b.h) / 2 + GAP - Math.abs(dy);
-        if (px > 0 && py > 0) {
-          touched = true;
-          if (px < py) {
-            const s = dx === 0 ? (a.passSide >= 0 ? 1 : -1) : Math.sign(dx);
-            const push = hard ? px / 2 : px * 0.3;
-            a.x -= s * push; b.x += s * push;
-          } else {
-            const s = dy === 0 ? (a.passSide >= 0 ? 1 : -1) : Math.sign(dy);
-            const push = hard ? py / 2 : py * 0.3;
-            a.y -= s * push; b.y += s * push;
-          }
+  // Keep fish strictly separated within each horizontal row (guarantees 0 overlap and neat rows).
+  function enforceRowSeparation() {
+    const rows = new Map();
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      if (!rows.has(f.row)) rows.set(f.row, []);
+      rows.get(f.row).push(f);
+    }
+    rows.forEach((rowFish) => {
+      rowFish.sort((a, b) => a.x - b.x);
+      // Left-to-right pass
+      for (let i = 0; i < rowFish.length; i++) {
+        const f = rowFish[i];
+        const minX = MARGIN + f.w / 2;
+        if (i === 0) {
+          if (f.x < minX) f.x = minX;
+        } else {
+          const prev = rowFish[i - 1];
+          const need = prev.x + (prev.w + f.w) / 2 + GAP;
+          if (f.x < need) f.x = need;
         }
       }
-    }
-    fish.forEach(clampFish);
-    return touched;
-  }
-
-  const TURN_COOLDOWN = 1.0;   // s: a fish will not turn around again sooner than this
-  const CONTACT = 2.5;         // px: a gap this small counts as touching a neighbour
-
-  function turnFish(f, t) {
-    f.dir = -f.dir;
-    f.vx = f.dir * f.speed;
-    f.lastTurn = t;
-    f.slide = 0;
-  }
-
-  // Free distance a fish can travel in one direction before touching a wall or a
-  // neighbour. axis "x"/"y", sign -1/+1. A neighbour only blocks if its span on the
-  // other axis overlaps this fish's span (plus the gap).
-  function freeSpace(f, axis, sign) {
-    let free;
-    if (axis === "x") free = sign < 0 ? f.x - f.w / 2 - MARGIN : tankW - MARGIN - (f.x + f.w / 2);
-    else free = sign < 0 ? f.y - f.h / 2 - MARGIN : tankH - MARGIN - (f.y + f.h / 2);
-    for (let j = 0; j < fish.length; j++) {
-      const o = fish[j];
-      if (o === f) continue;
-      let along, across, halfAlong, halfAcross;
-      if (axis === "x") {
-        along = (o.x - f.x) * sign; across = Math.abs(o.y - f.y);
-        halfAlong = (f.w + o.w) / 2; halfAcross = (f.h + o.h) / 2;
-      } else {
-        along = (o.y - f.y) * sign; across = Math.abs(o.x - f.x);
-        halfAlong = (f.h + o.h) / 2; halfAcross = (f.w + o.w) / 2;
-      }
-      if (across >= halfAcross + GAP) continue;       // passes beside it
-      if (along < -halfAlong * 0.5) continue;          // behind
-      free = Math.min(free, Math.max(0, along - halfAlong - GAP));
-    }
-    return Math.max(0, free);
-  }
-
-  function wallDist(f, sign) {
-    return sign < 0 ? f.x - f.w / 2 - MARGIN : tankW - MARGIN - (f.x + f.w / 2);
-  }
-
-  // Nearest neighbour in the way of horizontal travel in direction sign, or null.
-  function blockerAhead(f, sign) {
-    let best = null, bestGap = Infinity;
-    for (let j = 0; j < fish.length; j++) {
-      const o = fish[j];
-      if (o === f) continue;
-      const dx = o.x - f.x, dy = o.y - f.y;
-      if (Math.abs(dy) >= (f.h + o.h) / 2 + GAP) continue;
-      const along = dx * sign;
-      if (along < -(f.w + o.w) * 0.25) continue;
-      const gap = along - (f.w + o.w) / 2;
-      if (gap < bestGap) { bestGap = gap; best = o; }
-    }
-    return bestGap < Math.max(30, f.w * 0.6) ? best : null;
-  }
-
-  // Pick the vertical direction for slipping past blocker o, and remember it.
-  function chooseSlide(f, o) {
-    const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
-    let side;
-    if (o && Math.abs(o.y - f.y) > 3) side = o.y > f.y ? -1 : 1;   // away from it
-    else side = f.passSide;
-    const sideRoom = side < 0 ? up : down, otherRoom = side < 0 ? down : up;
-    if (sideRoom < f.h * 0.35 && otherRoom > sideRoom) side = -side;
-    f.slide = side;
-    f.slideFor = o || null;
-    return side;
-  }
-
-  // Swimming model
-  //  * Each fish cruises along its heading (dir) and turns around only at a wall.
-  //  * A neighbour in the way is passed by slipping up or down around it. The slip
-  //    direction is chosen once and kept until the fish is clear, so it never
-  //    jitters up and down.
-  //  * Velocity is limited so a fish never pushes into a neighbour or wall it is
-  //    already touching; instead it slides along it. Separation only moves
-  //    positions, never velocities, so a collision cannot cancel the cruise.
-  //  * A fish that makes no net progress turns back only if the way back is open
-  //    and leads away from any wall; otherwise it switches its slip direction.
-  function step(dt, t) {
-    const n = fish.length;
-    for (let i = 0; i < n; i++) {
-      const f = fish[i];
-      const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
-
-      // keep or release the current slip
-      if (f.slide) {
-        const o = f.slideFor;
-        const clearOfBlocker = !o || fish.indexOf(o) < 0 ||
-          Math.abs(o.y - f.y) >= (f.h + o.h) / 2 + GAP * 2 ||
-          (o.x - f.x) * f.dir < -(f.w + o.w) * 0.25;
-        const room = f.slide < 0 ? up : down;
-        if (room < CONTACT) {
-          const otherRoom = f.slide < 0 ? down : up;
-          if (otherRoom >= CONTACT) f.slide = -f.slide;
-          else f.slide = 0;
-        } else if (clearOfBlocker && freeSpace(f, "x", f.dir) > CONTACT) {
-          f.slide = 0;
+      // Right-to-left pass
+      for (let i = rowFish.length - 1; i >= 0; i--) {
+        const f = rowFish[i];
+        const maxX = tankW - MARGIN - f.w / 2;
+        if (i === rowFish.length - 1) {
+          if (f.x > maxX) f.x = maxX;
+        } else {
+          const next = rowFish[i + 1];
+          const limit = next.x - (next.w + f.w) / 2 - GAP;
+          if (f.x > limit) f.x = limit;
         }
       }
+      rowFish.forEach(clampFish);
+    });
+  }
 
-      const blocker = blockerAhead(f, f.dir);
-      if (blocker && !f.slide) chooseSlide(f, blocker);
-
-      let vyTarget = Math.sin(t * 0.6 + f.phase) * f.speed * 0.18;
-      if (f.slide) vyTarget = f.slide * f.speed * 0.75;
-
-      // walls ahead: turn around
-      if (wallDist(f, f.dir) < 3 && t - f.lastTurn > TURN_COOLDOWN) turnFish(f, t);
-
-      // top / bottom edges: keep gentle drift pointing back inside
-      const vedge = Math.max(14, f.h * 0.3);
-      const top = f.y - f.h / 2 - MARGIN, bottom = tankH - MARGIN - (f.y + f.h / 2);
-      if (!f.slide && top < vedge && vyTarget < 0) vyTarget = Math.abs(vyTarget) * 0.6 + 4;
-      if (!f.slide && bottom < vedge && vyTarget > 0) vyTarget = -(Math.abs(vyTarget) * 0.6 + 4);
-
-      f.vx = f.dir * f.speed;
-      f.vy += (vyTarget - f.vy) * Math.min(1, dt * 6);
-      if (f.slide) f.vy = f.slide * f.speed * 0.75;
+  // ---------- Pattern 1: Steady lanes (default) ----------
+  // Each fish stays in its own horizontal row, turns smoothly at walls and on head-on encounters.
+  function stepLanes(dt, t) {
+    const rows = new Map();
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      if (!rows.has(f.row)) rows.set(f.row, []);
+      rows.get(f.row).push(f);
     }
 
-    // contact limits: never push into something touching; slide along it instead
-    for (let i = 0; i < n; i++) {
-      const f = fish[i];
-      if (f.vx > 0 && freeSpace(f, "x", 1) < CONTACT) f.vx = 0;
-      if (f.vx < 0 && freeSpace(f, "x", -1) < CONTACT) f.vx = 0;
-      if (f.vx === 0 && wallDist(f, f.dir) >= 3) {
-        if (!f.slide) chooseSlide(f, blockerAhead(f, f.dir));
-        const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
-        if ((f.slide < 0 ? up : down) < CONTACT && (f.slide < 0 ? down : up) >= CONTACT) f.slide = -f.slide;
-        f.vy = f.slide * f.speed * 0.75;
-      }
-      if (f.vy < 0 && freeSpace(f, "y", -1) < CONTACT) f.vy = 0;
-      if (f.vy > 0 && freeSpace(f, "y", 1) < CONTACT) f.vy = 0;
+    rows.forEach((rowFish) => {
+      rowFish.sort((a, b) => a.x - b.x);
+      const m = rowFish.length;
 
-      // Never park: if both velocity components are blocked, move along whichever
-      // axis still has room, or turn back if that is the only open way.
-      if (Math.abs(f.vx) < 0.5 && Math.abs(f.vy) < 0.5) {
-        const ahead = freeSpace(f, "x", f.dir);
-        const back = freeSpace(f, "x", -f.dir);
-        const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
-        if (ahead >= CONTACT) {
-          f.vx = f.dir * f.speed;
-        } else if (up >= CONTACT || down >= CONTACT) {
-          let side = f.slide || f.passSide || 1;
-          if ((side < 0 ? up : down) < CONTACT) side = -side;
-          if ((side < 0 ? up : down) < CONTACT) side = up >= down ? -1 : 1;
-          f.slide = side;
-          f.vy = side * f.speed * 0.75;
-        } else if (back >= CONTACT && t - f.lastTurn > 0.85) {
+      // 1. Check wall turnarounds
+      for (let i = 0; i < m; i++) {
+        const f = rowFish[i];
+        const distLeft = f.x - f.w / 2 - MARGIN;
+        const distRight = tankW - MARGIN - (f.x + f.w / 2);
+        if (f.dir < 0 && distLeft <= 4 && t - f.lastTurn > TURN_COOLDOWN) {
           turnFish(f, t);
-        } else if (back >= CONTACT) {
-          // Cooldown still running: glide back without flipping again immediately.
-          f.vx = -f.dir * f.speed;
+        } else if (f.dir > 0 && distRight <= 4 && t - f.lastTurn > TURN_COOLDOWN) {
+          turnFish(f, t);
         }
+      }
+
+      // 2. Check head-on encounters & catch-up between adjacent fish in this lane
+      for (let i = 0; i < m - 1; i++) {
+        const a = rowFish[i], b = rowFish[i + 1];
+        const gap = (b.x - b.w / 2) - (a.x + a.w / 2);
+        const turnDist = Math.max(14, Math.min(34, a.w * 0.24));
+
+        // Head-on encounter: swimming toward each other -> turn around instead of pointing at each other!
+        if (a.dir > 0 && b.dir < 0 && gap < turnDist) {
+          const aLeftFree = i === 0
+            ? (a.x - a.w / 2 - MARGIN)
+            : ((a.x - a.w / 2) - (rowFish[i - 1].x + rowFish[i - 1].w / 2) - GAP);
+          const bRightFree = i + 1 === m - 1
+            ? (tankW - MARGIN - (b.x + b.w / 2))
+            : ((rowFish[i + 2].x - rowFish[i + 2].w / 2) - (b.x + b.w / 2) - GAP);
+
+          if (t - a.lastTurn > TURN_COOLDOWN && aLeftFree > 8) turnFish(a, t);
+          if (t - b.lastTurn > TURN_COOLDOWN && bRightFree > 8) turnFish(b, t);
+        }
+        // Catch-up: faster fish approaching slower same-direction fish ahead
+        else if (a.dir > 0 && b.dir > 0 && gap < GAP + 6) {
+          const aLeftFree = i === 0
+            ? (a.x - a.w / 2 - MARGIN)
+            : ((a.x - a.w / 2) - (rowFish[i - 1].x + rowFish[i - 1].w / 2) - GAP);
+          if (t - a.lastTurn > TURN_COOLDOWN && aLeftFree > 18) turnFish(a, t);
+        } else if (a.dir < 0 && b.dir < 0 && gap < GAP + 6) {
+          const bRightFree = i + 1 === m - 1
+            ? (tankW - MARGIN - (b.x + b.w / 2))
+            : ((rowFish[i + 2].x - rowFish[i + 2].w / 2) - (b.x + b.w / 2) - GAP);
+          if (t - b.lastTurn > TURN_COOLDOWN && bRightFree > 18) turnFish(b, t);
+        }
+      }
+
+      // 3. Advance horizontally along lane + gentle row-safe vertical bob
+      for (let i = 0; i < m; i++) {
+        const f = rowFish[i];
+        const prevX = f.x;
+        // Slightly slower during the 0.34s turn arc so the turnaround reads smoothly
+        const turnFactor = t < f.turningUntil ? 0.55 : 1.0;
+        f.vx = f.dir * f.speed * turnFactor;
+        f.x += f.vx * dt;
+        const targetY = f.laneY + Math.sin(t * f.bobRate + f.phase) * f.laneBobAmp;
+        f.vy = (targetY - f.y) / Math.max(0.016, dt);
+        f.y = targetY;
+        f._prevX = prevX;
+      }
+    });
+
+    enforceRowSeparation();
+
+    // 4. Anti-stall guard: if a fish made almost no progress in its lane, turn toward open space
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      const moved = Math.abs(f.x - (f._prevX !== undefined ? f._prevX : f.x));
+      if (dt > 0 && moved / dt < 8) {
+        f.blockedT += dt;
+        if (f.blockedT > 0.22 && t - f.lastTurn > TURN_COOLDOWN) {
+          turnFish(f, t);
+          f.blockedT = 0;
+        }
+      } else {
+        f.blockedT = 0;
+      }
+    }
+  }
+
+  // ---------- Pattern 2: Calm school parade ----------
+  // All fish swim together in neat rows, wheeling smoothly together at the tank edges.
+  function stepParade(dt, t) {
+    const paradeSpeed = 30;
+    // Check if the leading edge of the school reached the wall
+    let hitWall = false;
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      if (paradeDir > 0 && f.x + f.w / 2 >= tankW - MARGIN - 8) hitWall = true;
+      if (paradeDir < 0 && f.x - f.w / 2 <= MARGIN + 8) hitWall = true;
+    }
+    if (hitWall && t - lastParadeTurn > 1.2) {
+      paradeDir = -paradeDir;
+      lastParadeTurn = t;
+      for (let i = 0; i < fish.length; i++) {
+        const f = fish[i];
+        // Tiny calm wave stagger (0..0.12s) so the school wheels smoothly together
+        const leadOrder = paradeDir < 0 ? (f.rowCount - 1 - f.col) : f.col;
+        f.pendingTurnAt = t + leadOrder * 0.045;
       }
     }
 
-    const before = fish.map((f) => [f.x, f.y]);
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
+      if (f.pendingTurnAt !== null && t >= f.pendingTurnAt) {
+        if (f.dir !== paradeDir) turnFish(f, t);
+        f.pendingTurnAt = null;
+      }
+      const turnFactor = t < f.turningUntil ? 0.45 : 1.0;
+      f.vx = f.dir * paradeSpeed * turnFactor;
       f.x += f.vx * dt;
-      f.y += f.vy * dt;
-      clampFish(f);
+      const targetY = f.laneY + Math.sin(t * 1.35 + f.phase) * f.laneBobAmp;
+      f.vy = (targetY - f.y) / Math.max(0.016, dt);
+      f.y = targetY;
     }
+    enforceRowSeparation();
+  }
 
-    // safety: positional separation for any residual overlap
-    for (let k = 0; k < 3; k++) separate(false);
-    for (let k = 0; k < 2; k++) separate(true);
-
-    // progress check over a short window (an up/down jitter is not progress)
-    for (let i = 0; i < n; i++) {
-      const f = fish[i];
-      f.winT = (f.winT || 0) + dt;
-      if (f.winX === undefined) { f.winX = f.x; f.winY = f.y; }
-      if (f.winT >= 0.7) {
-        const net = Math.hypot(f.x - f.winX, f.y - f.winY);
-        if (net < f.speed * f.winT * 0.25) {
-          const backWall = wallDist(f, -f.dir);
-          const backFree = freeSpace(f, "x", -f.dir);
-          const up = freeSpace(f, "y", -1), down = freeSpace(f, "y", 1);
-          const canSlip = Math.max(up, down) > f.h * 0.15;
-          // turn back only when the way back is open for a good stretch (so the fish
-          // does not immediately meet a wall and flip again) and it cannot slip past
-          if (!canSlip && t - f.lastTurn > TURN_COOLDOWN && backFree > CONTACT) {
-            turnFish(f, t);
-          } else {
-            let side = -(f.slide || f.passSide);
-            if ((side < 0 ? up : down) < CONTACT && (side < 0 ? down : up) >= CONTACT) side = -side;
-            f.slide = side;
-            f.passSide = side;
-            f.slideFor = null;
-          }
-        }
-        f.winT = 0; f.winX = f.x; f.winY = f.y;
-      }
-    }
+  function step(dt, t) {
+    if (state.pattern === "parade") stepParade(dt, t);
+    else stepLanes(dt, t);
   }
 
   function render(t) {
-    const sp = state.species;
     for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
-      // facing: flip horizontally only when clearly swimming the other way (hysteresis avoids flicker)
-      const natural = sp && sp.facesRight ? 1 : -1;
-      // dir is the fish's heading; it only flips on a deliberate turn (with cooldown)
-      const target = f.dir === natural ? 1 : -1;
-      // quick turn: ease the horizontal scale toward the target, and never linger edge-on
-      f.face += (target - f.face) * 0.42;
-      if (Math.abs(target - f.face) < 0.02) f.face = target;
-      if (Math.abs(f.face) < 0.45) f.face = target * 0.45;
+      if (f.turningUntil > 0 && t >= f.turningUntil) {
+        f.turningUntil = -1;
+        f.el.classList.remove("turning");
+        f.turnImg.classList.remove("play");
+      }
+      f.face = f.dir > 0 ? -1 : 1;
       const bob = Math.sin(t * f.bobRate + f.phase) * f.bobAmp;
-      const tilt = Math.max(-6, Math.min(6, f.vy * 0.12)) * (f.dir === natural ? 1 : -1) * (f.face < 0 ? -1 : 1) * 0 + Math.max(-5, Math.min(5, f.vy * 0.1)) * f.dir * (natural === -1 ? 1 : -1);
       f.el.style.transform = "translate3d(" + (f.x - f.w / 2).toFixed(2) + "px," + (f.y - f.h / 2).toFixed(2) + "px,0)";
-      // squash a little while turning so the flip reads as a turn, never a backwards swim
-      const sx = f.face;
-      f.img.style.transform = "translateY(" + bob.toFixed(2) + "px) scaleX(" + sx.toFixed(3) + ") rotate(" + tilt.toFixed(2) + "deg)";
+      f.bobEl.style.transform = "translate3d(0," + bob.toFixed(2) + "px,0)";
     }
   }
 
@@ -499,17 +541,7 @@
     measureTank();
     if (!fish.length || !state.species) return;
     if (Math.abs(oldW - tankW) < 1 && Math.abs(oldH - tankH) < 1) return;
-    const rec = images[state.species.slug];
-    const base = chooseSize(fish.length, (rec && rec.aspect) || 1.7);
-    fish.forEach((f) => {
-      const rx = oldW > 0 ? f.x / oldW : 0.5, ry = oldH > 0 ? f.y / oldH : 0.5;
-      f.w = base.w * sizeScale; f.h = base.h * sizeScale;
-      f.x = rx * tankW; f.y = ry * tankH;
-      clampFish(f);
-    });
-    el_size();
-    for (let k = 0; k < 40; k++) separate(true);
-    render(simTime);
+    buildSchool(state.count, state.species);
   }
   window.addEventListener("resize", onResize);
   if (window.ResizeObserver) new ResizeObserver(onResize).observe(school);
@@ -595,7 +627,6 @@
   }
 
   // ---------- rounds ----------
-  // Shrink the prompt just enough that long names ("Porcupine Pufferfish") stay fully visible.
   function fitPrompt() {
     promptEl.style.fontSize = "";
     let size = parseFloat(getComputedStyle(promptEl).fontSize) || 24;
@@ -613,7 +644,7 @@
     fitPrompt();
   }
 
-  function startRound(count, slug) {
+  function startRound(count, slug, habitat) {
     clearTimeout(state.nextTimer);
     state.nextTimer = null;
     state.round += 1;
@@ -625,6 +656,7 @@
     lastCount = count;
     lastSlug = state.species.slug;
 
+    applyHabitat(pickHabitat(state.species, habitat));
     setPrompt(state.species);
     banner.hidden = true;
     fx.innerHTML = "";
@@ -647,6 +679,10 @@
   function newRound() {
     const count = nextCount();
     const slug = nextSpecies();
+    // Mix steady lanes and the calm school parade evenly across normal rounds.
+    // setRound (tests / previews) leaves the current pattern alone so setPattern stays deterministic.
+    state.pattern = nextPattern();
+    lastPattern = state.pattern;
     startRound(count, slug);
   }
 
@@ -698,10 +734,21 @@
     advance();
   });
 
-  // ---------- test hook ----------
+  // ---------- test & preview hook ----------
   window.__fishCount = {
-    setRound(count, slug) {
-      startRound(Math.max(1, Math.min(10, Number(count) || 1)), slug || (state.species && state.species.slug) || SPECIES[0].slug);
+    setRound(count, slug, habitat) {
+      startRound(
+        Math.max(1, Math.min(10, Number(count) || 1)),
+        slug || (state.species && state.species.slug) || SPECIES[0].slug,
+        habitat
+      );
+    },
+    setPattern(name) {
+      if (PATTERNS.indexOf(name) < 0) return false;
+      state.pattern = name;
+      lastPattern = name;
+      if (state.species && state.count) buildSchool(state.count, state.species);
+      return true;
     },
     next() { newRound(); },
     getState() {
@@ -710,6 +757,8 @@
         count: state.count,
         slug: state.species ? state.species.slug : null,
         name: state.species ? state.species.name : null,
+        habitat: state.habitat,
+        pattern: state.pattern,
         solved: state.solved,
         wrong: Array.from(state.wrong),
         stars: state.stars,
@@ -718,11 +767,14 @@
         tank: { width: tankW, height: tankH },
         fish: fish.map((f) => ({
           x: f.x, y: f.y, w: f.w, h: f.h, vx: f.vx, vy: f.vy, dir: f.dir, face: f.face,
+          row: f.row, turning: simTime < f.turningUntil,
           facesRight: state.species ? state.species.facesRight : false,
         })),
       };
     },
     species: SPECIES.map((s) => s.slug),
+    habitats: Object.keys(HABITATS),
+    patterns: PATTERNS.slice(),
   };
 
   newRound();

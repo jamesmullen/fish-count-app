@@ -1,5 +1,5 @@
 // Fish Count service worker.
-const CACHE = 'fish-count-v3';
+const CACHE = 'fish-count-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -17,26 +17,51 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/maskable-512.png',
   './img/bg/tropical.webp',
-  './img/fish/clownfish.webp',
-  './img/fish/blue-tang.webp',
-  './img/fish/goldfish.webp',
-  './img/fish/koi.webp',
-  './img/fish/betta.webp',
-  './img/fish/queen-angelfish.webp',
-  './img/fish/discus.webp',
-  './img/fish/neon-tetra.webp',
-  './img/fish/lionfish.webp',
-  './img/fish/moorish-idol.webp',
-  './img/fish/porcupine-pufferfish.webp',
-  './img/fish/lined-seahorse.webp',
-  './img/fish/parrotfish.webp',
-  './img/fish/picasso-triggerfish.webp',
-  './img/fish/mandarinfish.webp',
-  './img/fish/rainbow-trout.webp',
-  './img/fish/great-white-shark.webp',
-  './img/fish/hammerhead.webp',
-  './img/fish/royal-gramma.webp',
-  './img/fish/yellow-boxfish.webp',
+  './img/bg/reef.webp',
+  './img/bg/aquarium.webp',
+  './img/bg/river.webp',
+  './img/bg/ocean.webp',
+  './img/bg/kelp.webp',
+  './img/fish-anim/clownfish-swim.webp',
+  './img/fish-anim/clownfish-turn.webp',
+  './img/fish-anim/blue-tang-swim.webp',
+  './img/fish-anim/blue-tang-turn.webp',
+  './img/fish-anim/goldfish-swim.webp',
+  './img/fish-anim/goldfish-turn.webp',
+  './img/fish-anim/koi-swim.webp',
+  './img/fish-anim/koi-turn.webp',
+  './img/fish-anim/betta-swim.webp',
+  './img/fish-anim/betta-turn.webp',
+  './img/fish-anim/queen-angelfish-swim.webp',
+  './img/fish-anim/queen-angelfish-turn.webp',
+  './img/fish-anim/discus-swim.webp',
+  './img/fish-anim/discus-turn.webp',
+  './img/fish-anim/neon-tetra-swim.webp',
+  './img/fish-anim/neon-tetra-turn.webp',
+  './img/fish-anim/lionfish-swim.webp',
+  './img/fish-anim/lionfish-turn.webp',
+  './img/fish-anim/moorish-idol-swim.webp',
+  './img/fish-anim/moorish-idol-turn.webp',
+  './img/fish-anim/porcupine-pufferfish-swim.webp',
+  './img/fish-anim/porcupine-pufferfish-turn.webp',
+  './img/fish-anim/lined-seahorse-swim.webp',
+  './img/fish-anim/lined-seahorse-turn.webp',
+  './img/fish-anim/parrotfish-swim.webp',
+  './img/fish-anim/parrotfish-turn.webp',
+  './img/fish-anim/picasso-triggerfish-swim.webp',
+  './img/fish-anim/picasso-triggerfish-turn.webp',
+  './img/fish-anim/mandarinfish-swim.webp',
+  './img/fish-anim/mandarinfish-turn.webp',
+  './img/fish-anim/rainbow-trout-swim.webp',
+  './img/fish-anim/rainbow-trout-turn.webp',
+  './img/fish-anim/great-white-shark-swim.webp',
+  './img/fish-anim/great-white-shark-turn.webp',
+  './img/fish-anim/hammerhead-swim.webp',
+  './img/fish-anim/hammerhead-turn.webp',
+  './img/fish-anim/royal-gramma-swim.webp',
+  './img/fish-anim/royal-gramma-turn.webp',
+  './img/fish-anim/yellow-boxfish-swim.webp',
+  './img/fish-anim/yellow-boxfish-turn.webp',
 ];
 
 self.addEventListener('install', (e) => {
@@ -67,7 +92,6 @@ function isNetworkFirst(request, url) {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE);
   try {
-    // 'reload' always goes to the network, so a max-age=600 copy in the HTTP cache can't be reused.
     const res = await fetch(request.url, { cache: 'reload', credentials: 'same-origin', redirect: 'follow' });
     if (res && res.ok) {
       cache.put(request.url, res.clone()).catch(() => {});

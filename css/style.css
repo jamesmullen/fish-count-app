@@ -45,41 +45,52 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 .stars.bump{animation:bump .45s ease}
 @keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.22) rotate(-6deg)}100%{transform:scale(1)}}
 
-/* ---------- Tank ---------- */
+/* ---------- Tank & static habitats ---------- */
 .tank{
   position:relative;flex:1 1 auto;min-height:0;overflow:hidden;
   border-radius:28px;border:5px solid #fff;
-  background:#1fb6d8 url(../img/bg/tropical.webp) center/cover no-repeat;
+  background:#29a8df url(../img/bg/reef.webp) center/cover no-repeat;
   box-shadow:0 7px 0 rgba(16,48,107,.30),0 14px 26px rgba(10,40,100,.25), inset 0 0 0 2px rgba(255,255,255,.35);
 }
-.rays{position:absolute;inset:-10% -20% 0;pointer-events:none;mix-blend-mode:screen;opacity:.55;
-  background:repeating-linear-gradient(104deg,rgba(255,255,255,.0) 0 34px,rgba(255,255,255,.22) 46px,rgba(255,255,255,0) 70px);
-  -webkit-mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.5) 45%,transparent 80%);
-  mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.5) 45%,transparent 80%);
-  animation:rays 11s ease-in-out infinite alternate}
-@keyframes rays{from{transform:translateX(-14px)}to{transform:translateX(18px)}}
-.bubbles{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.bubbles i{position:absolute;bottom:-40px;border-radius:50%;
-  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.9),rgba(255,255,255,.25) 42%,rgba(255,255,255,.06) 70%);
-  box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.6);
-  animation:rise linear infinite;opacity:0}
-@keyframes rise{
-  0%{transform:translateY(0) translateX(0);opacity:0}
-  8%{opacity:.85}
-  50%{transform:translateY(calc(var(--rise) * -.5)) translateX(8px)}
-  92%{opacity:.7}
-  100%{transform:translateY(calc(var(--rise) * -1)) translateX(-6px);opacity:0}
-}
-.school{position:absolute;inset:0}
+.tank[data-habitat="reef"]{background-color:#29a8df;background-image:url(../img/bg/reef.webp)}
+.tank[data-habitat="lagoon"]{background-color:#1fb6d8;background-image:url(../img/bg/tropical.webp)}
+.tank[data-habitat="aquarium"]{background-color:#4c9956;background-image:url(../img/bg/aquarium.webp)}
+.tank[data-habitat="river"]{background-color:#3b8f9c;background-image:url(../img/bg/river.webp)}
+.tank[data-habitat="ocean"]{background-color:#185fb8;background-image:url(../img/bg/ocean.webp)}
+.tank[data-habitat="kelp"]{background-color:#1b6fa3;background-image:url(../img/bg/kelp.webp)}
+/* Static soft edge shading so the counting fish stand out. No animation. */
+.vignette{position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:radial-gradient(ellipse 78% 70% at 50% 46%,rgba(255,255,255,0) 55%,rgba(0,24,60,.16) 100%)}
+
+.school{position:absolute;inset:0;z-index:2}
 .fx{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5}
 
+/* ---------- Keyframe Sprite-Sheet Fish ---------- */
 .swimmer{position:absolute;left:0;top:0;will-change:transform;cursor:pointer;z-index:2;
   filter:drop-shadow(0 6px 6px rgba(0,20,60,.28))}
-.swimmer img{display:block;width:100%;height:100%;pointer-events:none;
-  transform-origin:50% 50%;will-change:transform}
+.sprite-bob{width:100%;height:100%;will-change:transform}
+.sprite-clip{position:relative;width:100%;height:100%;overflow:hidden;pointer-events:none}
+.swim-wrap,.turn-wrap{position:absolute;inset:0;overflow:hidden;will-change:transform}
+.swim-strip{display:block;width:800%;height:100%;max-width:none;pointer-events:none;
+  will-change:transform;
+  animation:swim-strip var(--swim-dur,.92s) steps(8,end) infinite;
+  animation-delay:var(--swim-delay,0s)}
+@keyframes swim-strip{
+  from{transform:translate3d(0,0,0)}
+  to{transform:translate3d(-100%,0,0)}
+}
+.turn-wrap{opacity:0;visibility:hidden}
+.turn-strip{display:block;width:600%;height:100%;max-width:none;pointer-events:none;will-change:transform}
+.swimmer.turning .swim-wrap{opacity:0;visibility:hidden}
+.swimmer.turning .turn-wrap{opacity:1;visibility:visible}
+.swimmer.turning .turn-strip.play{animation:turn-strip .29s steps(5,end) 1 forwards}
+@keyframes turn-strip{
+  from{transform:translate3d(0,0,0)}
+  to{transform:translate3d(-83.333333%,0,0)}
+}
 .swimmer.glow{filter:drop-shadow(0 0 10px rgba(255,255,255,.95)) drop-shadow(0 0 18px rgba(255,236,120,.9)) drop-shadow(0 6px 6px rgba(0,20,60,.28))}
-.swimmer.happy img{animation:wiggle .6s ease}
-@keyframes wiggle{0%,100%{rotate:0deg}25%{rotate:-7deg}60%{rotate:6deg}}
+.swimmer.happy .sprite-clip{animation:happy-hop .58s ease}
+@keyframes happy-hop{0%,100%{transform:translateY(0) scale(1)}40%{transform:translateY(-9px) scale(1.07)}70%{transform:translateY(2px) scale(.98)}}
 
 .pop{position:absolute;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.95),rgba(255,255,255,.35) 40%,rgba(255,255,255,.08) 72%);
@@ -145,5 +156,5 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
   #app{max-width:620px}
 }
 @media (prefers-reduced-motion:reduce){
-  .rays,.bubbles i{animation:none}
+  .swim-strip{animation:none}
 }
