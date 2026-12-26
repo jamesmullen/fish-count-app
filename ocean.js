@@ -7,8 +7,8 @@ export function seabed(){
  let width,height,lens,frame,pixels,seed=78
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  const pick=a=>a[floor(rand()*a.length)]
- let depth,nx,ny,nz,color,top,fronds
- const M=768,R=12
+ let depth,nx,ny,nz,color,top,fronds,mask,raw,scratch,shadowPhase
+ const M=1536,R=24
  function triangle(a,b,c,ink,blade=false){
   const u=b.x-a.x,v=b.y-a.y,r=c.x-a.x,l=c.y-a.y,det=u*l-v*r
   if(abs(det)<1e-6)return
@@ -23,7 +23,7 @@ export function seabed(){
    const k=(blade&&F<0?-1:1)/Math.sqrt(X*X+Y*Y+F*F+.000001)
    if(blade){
     const d=max(0,k*(sx*X+sy*Y+sz*F))
-    pixels[j]=pack(ink,.51+d*.73+.22*A,.03)
+    pixels[j]=pack(ink,.58+d*.69+.07*A,.03)
    }else{
     depth[j]=Z;nx[j]=X*k;ny[j]=Y*k;nz[j]=F*k;color[j]=ink
    }
@@ -52,19 +52,19 @@ export function seabed(){
    face(a[i],b[i],b[j],ink);face(a[i],a[j],b[j],ink)
   }
  }
- const rockGeo=new T.IcosahedronGeometry(1,2).attributes.position
+ const rockGeo=[3,6,10].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
  function rock(x,y,z,w,h){
   const ink=pick([0x246076,0x3a747a,0x326383,0x427d82,0x315875])
-  let corners=[]
-  for(let i=0;i<rockGeo.count;i++){
-   const a=rockGeo.getX(i),b=rockGeo.getY(i),c=rockGeo.getZ(i)
-   const f=1+.11*sin(a*7+x)*cos(b*9+z)+.06*sin(12*c+5*b)
-   corners.push(new T.Vector3(x+w*(a*f+.18*b),y+h*b*f,z+w*c*f*.84))
-   if(corners.length===3){
-    const [p,q,r]=corners,n=q.clone().sub(p).cross(r.clone().sub(p)).normalize()
-    face(...corners.map(o=>vertex(o.x,o.y,o.z,n.x+.68*(o.x-x)/w,n.y+.68*(o.y-y)/h,-n.z-.68*(o.z-z)/w)),ink)
-    corners=[]
-   }
+  const geo=rockGeo[z>20?0:z>12?1:2],points=[]
+  for(let i=0;i<geo.count;i++){
+   const a=geo.getX(i),b=geo.getY(i),c=geo.getZ(i)
+   // Differentiate a gently displaced sphere for continuous normals across faces.
+   const u=a*5+x,v=b*5+z,q=7*c+3*b
+   const f=1+.083*sin(u)*cos(v)+.042*sin(q)
+   const A=.415*cos(u)*cos(v),B=-.415*sin(u)*sin(v)+.126*cos(q),C=.294*cos(q)
+   const k=f+a*A+b*B+c*C,I=(a*k-A)/w
+   points[i%3]=vertex(x+w*(a*f+.14*b*f),y+h*b*f,z+w*c*f*.84,I,(b*k-B-.14*w*I)/h,(C-c*k)/(w*.84))
+   if(i%3===2)face(points[0],points[1],points[2],ink)
   }
  }
  function plates(x,y,z,size){
@@ -84,20 +84,20 @@ export function seabed(){
   }
  }
  function coral(x,y,z,size){
-  const ink=pick([0xff835c,0xf65a70,0xee9c31,0xb968bb])
+  const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
   function stem(x,y,z,dx,dy,dz,r,n){
    let prev
-   for(const [t,k] of [[-.13,1],[.89,.76],[1,.58],[1.05,.015]]){
-    const row=Array.from({length:6},(_,i)=>{
-     const a=tau*i/6
-     return vertex(x+dx*t+r*k*cos(a),y+dy*t,z+dz*t+r*k*sin(a),cos(a),t>=1?1:.12,-sin(a))
+   for(const [t,k] of [[-.15,1],[.78,.84],[.97,.66],[1.09,.32],[1.11,.01]]){
+    const row=Array.from({length:10},(_,i)=>{
+     const a=tau*i/10
+     return vertex(x+dx*t+r*k*cos(a),y+dy*t,z+dz*t+r*k*sin(a),cos(a),t>=.97?1.35:-(dx*cos(a)+dz*sin(a))/dy,-sin(a))
     })
-    if(prev)strip(prev,row,!n&&t>=1?0xffdb9c:ink)
+    if(prev)strip(prev,row,(!n&&t>=.97?0xffedb1:ink)|0x1000000)
     prev=row
    }
    if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.44+sign*dy*rand(),dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
   }
-  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.17,size*(.27+.26*rand()),size*(rand()-.5)*.52,.083*size,3)
+  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.17,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,3)
  }
  function mushroom(x,y,z,size){
   const ink=pick([0xff9752,0xff7557,0xedcf67])
@@ -120,13 +120,19 @@ export function seabed(){
    for(let j=0;j<4;j++){
     const a=b*.34+.22*sin(j*3+b),r=size*(.145+.06*rand()),dx=sin(a)*r,dy=cos(a)*r
     const ink=pick([0x83bd39,0x71c341,0xb2d945,0x419238])
+    const yaw=.86*sin(b*4+j*2.4+x),cy=cos(yaw),sy=sin(yaw)
     let prev
-    for(const f of [.01,.78,1]){
-     const row=Array.from({length:14},(_,i)=>{
-      const t=tau*i/14,u=cos(t)*f*(.81+.2*sin(t))*(1+.055*cos(6*t)),v=sin(t)*f
-      return vertex(X+dx+dy*u+dx*v,Y+dy-dx*u+dy*v,Z-r*(1-f*f)*.39+.35*r*u,u*.26,v*.26+.28,1-.2*f)
+    // Cupped, scalloped segments with a rolled lip and a closed back.
+    for(const [f,thick,side] of [[.001,-.24,1],[.49,-.19,1],[.9,-.14,1],[1,0,0],[.91,.14,-1],[.001,.19,-1]]){
+     const row=Array.from({length:24},(_,i)=>{
+      const t=tau*i/24,u=cos(t)*f*(.83+.22*sin(t))*(1+.065*cos(7*t)),v=sin(t)*f
+      const off=thick-.32*u*u+.13*u*v
+      const U=u*cy+off*sy,H=.82*u+side*(-.64*u+.13*v),V=v*.72+.13*side*u
+      const normalX=H*cy-side*sy
+      return vertex(X+dx+dy*U+dx*v,Y+dy-dx*U+dy*v,Z+r*(off*cy-u*sy),
+       (dy*normalX+dx*V)/r,(dy*V-dx*normalX)/r,side*cy+H*sy)
      })
-     if(prev)strip(prev,row,ink)
+     if(prev)strip(prev,row,side===0?0xb0d952:ink)
      prev=row
     }
     X+=dx*1.82;Y+=dy*1.82;Z+=b*.045
@@ -138,13 +144,14 @@ export function seabed(){
  }
  function build(w,h){
   seed=831;fronds=[]
-  const scale=min(1,1000/w,760/h)
+  const scale=min(1,1160/w,865/h)
   width=Math.round(w*scale);height=Math.round(h*scale)
   lens=height*1.06
   // Resolution is independent of the CSS viewport.
   frame=new ImageData(width,height);pixels=new Uint32Array(frame.data.buffer)
   const buf=()=>new Float32Array(width*height)
   depth=buf().fill(Infinity);color=new Uint32Array(depth.length);nx=buf();ny=buf();nz=buf()
+  mask=buf();raw=buf();scratch=buf();shadowPhase=-1
   top=new Float32Array(M*M).fill(-10)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
    const j=y*width+x,z=4.4*lens/(y-height*.41)
@@ -174,30 +181,58 @@ export function seabed(){
   const a=d*(1-fog)
   return 0xff000000|min(255,(ink>>16)*a+5*fog)|(min(255,((ink>>8)&255)*a+111*fog)<<8)|(min(255,(ink&255)*(a+.14*(1-fog))+143*fog)<<16)
  }
+ function shadows(px,pz){
+  // Interleave samples after initialization to bound the per-frame cost.
+  for(let j=max(0,shadowPhase);j<depth.length;j+=shadowPhase<0?1:4){
+   const z=depth[j];if(z===Infinity)continue
+   const X=(j%width-width*.5)*z/lens,Y=(height*.41-floor(j/width))*z/lens
+    // Filter visibility comparisons, not height, so separate surfaces stay separate.
+    let shade=0
+    for(let h=.2;h<5;h*=1.84){
+     const a=(X+h*px)*R+M/2,b=(z-h*pz)*R,i=floor(a),k=floor(b)*M+i
+     if(i<0||i>=M-1||k<0||k>=top.length-M-1)continue
+     const u=a-i,v=b-floor(b),y=Y+h+.035
+     const p=min(1,max(0,(top[k]-y)*5)),q=min(1,max(0,(top[k+1]-y)*5))
+     const r=min(1,max(0,(top[k+M]-y)*5)),s=min(1,max(0,(top[k+M+1]-y)*5))
+     shade=max(shade,(p+(q-p)*u)*(1-v)+(r+(s-r)*u)*v)
+     if(shade>.99)break
+    }
+    raw[j]=shade
+
+  }
+  // Feather only the occlusion channel, keeping material boundaries sharp.
+  for(const stride of [1,width]){
+   const src=stride===1?raw:scratch,dst=stride===1?scratch:mask
+   for(let j=0;j<src.length;j++){
+    if(j<3*stride||j>=src.length-3*stride){dst[j]=src[j];continue}
+    dst[j]=(4*src[j]+3*(src[j-stride]+src[j+stride])+2*(src[j-stride*2]+src[j+stride*2])+src[j-stride*3]+src[j+stride*3])/16
+   }
+  }
+ }
  function draw(t,energy,N){
   ;[sx,sy,sz]=direction(t)
   const px=sx/sy,pz=sz/sy
+  shadows(px,pz);shadowPhase=(shadowPhase+1)%4
   pixels.fill(0)
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(z===Infinity)continue
    const X=(j%width-width*.5)*z/lens,Y=(height*.41-floor(j/width))*z/lens
    let d=max(0,sx*nx[j]+sy*ny[j]+sz*nz[j]),beam=0
    if(d>.03){
-    for(let h=.22;h<5;h*=1.84){
-     const k=floor((z-h*pz)*R)*M+floor((X+h*px)*R+M/2)
-     if(top[k]>Y+h+.09){d*=.18;break}
-    }
+    d*=1-.63*mask[j]
     if(ny[j]>.18&&d>.18){
      const u=floor((X-Y*px)*N/3.6+N*100)%N,v=floor((z+Y*pz)*N/3.6+N*10)%N
      beam=min(.92,max(0,energy[v*N+u]-.69)*.31)*d*ny[j]
     }
    }
-   pixels[j]=pack(color[j],.39+.76*d+beam,min(.94,max(.025,(z-7)*.034)))
+   const toon=color[j]&0x1000000
+   const band=toon?.44+.42*min(1,max(0,(d-.22)*22))+.36*min(1,max(0,(d-.71)*21)):.39+.76*d
+   pixels[j]=pack(color[j]&0xffffff,band+beam*(toon?.28:1),min(.94,max(.025,(z-7)*.034)))
   }
   for(const {x,y,z,L,bend,phase,ink} of fronds){
    let prev
    for(let i=0;i<=10;i++){
-    const f=i/10,a=phase+f*3+t*.28,b=bend*f+.22*f*sin(t*1.21+phase*.3+f*2)
+    const f=i/10,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.047*f*sin(t*.56+phase*.3+f*2)
     const X=x+L*f*b,Y=y+L*f*(1-.47*b*b),Z=z+.23*L*f*cos(phase)
     const w=.034*L*(1-.52*f)*(i===10?.27:1)
     const row=[-1,0,1].map(q=>vertex(X+q*w*cos(a),Y-b*q*w,Z+q*w*sin(a)+q*q*w*.32,sin(a)+q*.49,.31-b*sin(a),cos(a)-q*.48))

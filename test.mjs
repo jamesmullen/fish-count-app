@@ -60,6 +60,7 @@ const reef=seabed()
 reef.build(640,400)
 const energy=new Float32Array(160*160)
 const first=reef.draw(0,energy,160).data.slice()
+for(let pass=0;pass<3;pass++)reef.draw(2,energy,160)
 const second=reef.draw(2,energy,160).data.slice()
 energy.fill(3)
 const lit=reef.draw(2,energy,160).data
