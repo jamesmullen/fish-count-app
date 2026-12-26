@@ -8,7 +8,7 @@ import {seabed,direction} from './ocean.js'
 const surface=()=>document.createElement('canvas')
 const bg=surface(),skyContext=bg.getContext('2d'),buffer=surface(),reef=seabed(),renderBuffer=buffer.getContext('2d')
 document.body.insertBefore(bg,renderer.domElement)
-let worker,ready=false,busy=false,dirty=true
+let recycled,worker,ready=false,busy=false,dirty=true
 const fps=document.createElement('output')
 fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
 fps.setAttribute('aria-live','off')
@@ -26,8 +26,8 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=8')
-  worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);busy=false}
+  worker=new Worker('current.js?v=9')
+  worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);recycled=data.data.buffer;busy=false}
   worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},8000)
  }catch{worker=null}
 }
@@ -41,9 +41,9 @@ shaft.width=144;shaft.height=384
 {
  const c=shaft.getContext('2d'),f=c.createImageData(144,384)
  for(let y=0;y<384;y++)for(let x=0;x<144;x++){
-  const d=y/383,u=(x-72)/(26+44*d),j=4*(y*144+x)
+  const d=y/383,u=(x-72)/(40+27*d),j=4*(y*144+x)
   f.data[j]=225-70*d;f.data[j+1]=255;f.data[j+2]=226+25*d
-  f.data[j+3]=255*(1-d)**1.55*(.64*Math.exp(-13*u*u)+.36*Math.exp(-3.8*u*u))
+  f.data[j+3]=255*(1-d)**1.55*(.76/(1+Math.pow(u*1.61,14))+.24*Math.exp(-1.9*u*u))
  }
  c.putImageData(f,0,0)
 }
@@ -54,28 +54,29 @@ function backdrop(t){
  ;['#7befda','#089fa5','#03628a','#023951','#061e34'].forEach((color,i)=>sky.addColorStop(i*.25,color))
  c.fillStyle=sky;c.fillRect(0,0,w,h)
  if(worker){
-  if(!busy&&t-litAt>.033){
+  if(!busy){
    busy=true;litAt=t
-   worker.postMessage({width:dirty?w:0,height:h,t})
+   worker.postMessage({width:dirty?w:0,height:h,t,recycled},recycled?[recycled]:[])
+   recycled=undefined
    dirty=false
   }
   if(ready)c.drawImage(buffer,0,0,w,h)
  }else{
-  if(t-litAt>.06){present(reef.draw(t));litAt=t}
+  if(t-litAt>.016){present(reef.draw(t));litAt=t}
   c.drawImage(buffer,0,0,w,h)
  }
  c.save()
  c.globalCompositeOperation='screen'
- for(let i=0;i<12;i++){
-  const cluster=Math.floor(i/4),phase=i*2.399
-  const drift=Math.min(17,h*.019)*sin(t*(.32+.016*i)+phase)
-  const x=w*(.21+.38*cluster)+h*.106*sin(phase*3)+drift
-  const length=h*(.81+.16*cos(phase))
-  const radius=h*[.28,.074,.035,.14][i%4]*(1+.22*sin(.39*t+phase))
-  const tilt=-.27+.096*(x/w-.5)+.018*sin(.34*t+phase)
+ // Irregular gaps in the surface, each with a different width and reach.
+ const openings=[[.034,.028,.48],[.133,.084,.75],[.186,.017,.53],[.34,.226,.99],[.421,.038,.8],[.444,.012,.6],[.675,.064,.57],[.836,.158,.91],[.911,.026,.64],[.949,.046,.81]]
+ for(const [i,[center,spread,reach]] of openings.entries()){
+  const phase=i*2.399
+  const x=w*center+Math.min(15,h*.018)*sin(t*(.27+.024*i)+phase)
+  const radius=Math.min(w,h)*spread*(1+.13*sin(.42*t+phase))
+  const tilt=-.244+.15*(center-.5)+.015*sin(.31*t+phase)
   c.setTransform(1,0,tilt,1,x,0)
-  c.globalAlpha=(.21+.086*sin(t*(.39+i*.013)+phase)+.042*cos(.68*t+2*phase))
-  c.drawImage(shaft,-radius,0,2*radius,length)
+  c.globalAlpha=.166+.057*sin(t*(.31+i*.015)+phase)+.026*cos(.67*t+2*phase)
+  c.drawImage(shaft,-radius,0,2*radius,h*reach)
  }
  c.restore()
  for(let i=0;i<100;i++){

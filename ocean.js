@@ -82,21 +82,29 @@ export function seabed(){
  }
  function plates(x,y,z,size){
   const ink=pick([0xde684a,0xcc6b87,0xb7a443,0x49b798,0x956ca9])
-  const count=z>18?2:z>12?3:5,steps=z>18?14:z>12?26:54
-  // Nested, irregular upright laminae with fluted ivory margins.
+  const count=z>18?2:z>12?4:6,steps=z>18?20:z>12?44:96
   for(let j=0;j<count;j++){
-   const phase=j*2.4+x,radius=size*(.88-.68*j/count)
+   const phase=j*2.4+x,radius=size*(.91-.72*j/count)
+   function point(a,f){
+    const fold=4*a+phase+.72*f,lip=7*a-phase
+    const r=radius*(.06+.94*f)*(1+.165*sin(fold)+.059*sin(lip)+.018*f*cos(13*a+phase))
+    const rise=size*(f*f*(.56+.54*j/count+.095*cos(fold)+.041*sin(lip)+.012*sin(13*a+phase))+.27*f*sin(a)+.13*f)
+    return new T.Vector3(x+r*cos(a),y+rise-.11*size,z+r*sin(a))
+   }
    let prev
-   for(const f of [0,.32,.6,.83,.965,1]){
+   for(const f of (z>16?[0,.5,.82,.95,1]:[0,.25,.47,.64,.76,.84,.91,.96,.991,1])){
     const row=Array.from({length:steps},(_,i)=>{
-     const a=tau*i/steps,fold=4*a+phase,lip=7*a-phase
-     const r=radius*(.09+.91*Math.sqrt(f))*(1+.22*sin(fold)+.09*sin(lip))
-     const rise=size*f*(.66+.48*j/count+.14*cos(fold)+.07*sin(lip)+.26*sin(a))
-     const angle=a+.23*f+.58*cos(fold)
-     return vertex(x+r*cos(a),y+rise-.09*size,z+r*sin(a),
-      -sin(f*1.4)*cos(angle),.95-.7*f,sin(f*1.4)*sin(angle))
+     const a=tau*i/steps,p=point(a,f)
+     const tangent=point(a+.003,f).sub(point(a-.003,f))
+     const radial=point(a,f+.002).sub(point(a,f-.002))
+     const n=tangent.cross(radial).normalize()
+     // Visible side of the thin sheet, followed by a rolled crown.
+     if(n.z*p.z+n.x*p.x+n.y*p.y>0)n.negate()
+     const lip=max(0,(f-.94)/.06)
+     n.y+=lip*2.6
+     return vertex(p.x,p.y,p.z,n.x,n.y,-n.z)
     })
-    if(prev)strip(prev,row,(f===1?0xffdf9c:ink)|0x2000000)
+    if(prev)strip(prev,row,(f===1?0xf3d5a6:ink)|0x2000000|(f===1?0x4000000:0))
     prev=row
    }
   }
@@ -105,14 +113,37 @@ export function seabed(){
   const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
   const sides=z>16?4:z>10?7:12
   function stem(x,y,z,dx,dy,dz,r,n){
+   const axis=new T.Vector3(dx,dy,dz).normalize()
+   const U=new T.Vector3(axis.y,-axis.x,0).normalize(),V=U.clone().cross(axis)
+   const rings=z>16?[[-.15,1],[.83,.73],[1,.49],[1.1,.01]]:[[-.17,1.13],[.27,.98],[.52,.91],[.77,.82],[.94,.69],[1,.55],[1.075,.32],[1.1,.01]]
    let prev
-   for(const [t,k] of [[-.15,1],[.78,.84],[.97,.66],[1.09,.32],[1.11,.01]]){
+   for(const [t,k] of rings){
     const row=Array.from({length:sides},(_,i)=>{
-     const a=tau*i/sides
-     return vertex(x+dx*t+r*k*cos(a),y+dy*t,z+dz*t+r*k*sin(a),cos(a),t>=.97?1.35:-(dx*cos(a)+dz*sin(a))/dy,-sin(a))
+     const a=tau*i/sides,side=U.clone().multiplyScalar(cos(a)).addScaledVector(V,sin(a))
+     const offset=side.clone().multiplyScalar(r*k*(1+.08*cos(5*a+8*t)))
+     const normal=side.addScaledVector(axis,t>.94?1.6:.17)
+     return vertex(x+dx*t+offset.x+.22*r*sin(t*PI),y+dy*t+offset.y,z+dz*t+offset.z,normal.x,normal.y,-normal.z)
     })
-    if(prev)strip(prev,row,(!n&&t>=.97?0xffedb1:ink)|0x1000000)
+    if(prev)strip(prev,row,(!n&&t>=1?0xffe5be:ink)|0x1000000)
     prev=row
+   }
+   // Short radial corallites along the branch, culled on distant colonies.
+   if(z<15&&n>0)for(let i=0;i<5;i++){
+    const angle=i*2.4+x,t=.2+i*.135
+    const dir=U.clone().multiplyScalar(cos(angle)).addScaledVector(V,sin(angle))
+    const P=new T.Vector3(x+dx*t,y+dy*t,z+dz*t).addScaledVector(dir,.75*r)
+    const B=dir.clone().cross(axis)
+    let last
+    for(const [h,w] of [[0,.31],[.47,.23],[.56,.01]]){
+     const row=Array.from({length:6},(_,k)=>{
+      const v=B.clone().multiplyScalar(cos(k*tau/6)).addScaledVector(axis,sin(k*tau/6))
+      const p=P.clone().addScaledVector(dir,r*h).addScaledVector(axis,r*h*.66).addScaledVector(v,r*w)
+      v.addScaledVector(dir,h*2)
+      return vertex(p.x,p.y,p.z,v.x,v.y,-v.z)
+     })
+     if(last)strip(last,row,(h>.5?0xffc889:ink)|0x1000000)
+     last=row
+    }
    }
    if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
   }
@@ -231,7 +262,27 @@ export function seabed(){
    const hero=species===plates&&D<13&&abs(X/D)>.19*width/lens
    species(X,Y,D,hero?size*1.46:size)
   }
-  fronds=fronds.filter((f,i)=>(f.z<8||i%(f.z>12?3:2)===0)&&!caps.some(c=>(f.x-c.X)**2+(f.z-c.D)**2<(.69*c.size+.26+f.L*abs(f.bend)*.5)**2))
+  // Place tufts on the visible sand plane only. Reproject each root
+  // and reject it if a rock, coral or the edge of the viewport covers it.
+  const candidates=fronds
+  fronds=[]
+  const roots=[]
+  for(let trial=0;trial<1200&&roots.length<12;trial++){
+   const col=floor(rand()*width),row=floor(height*(.63+.366*rand()))
+   const idx=row*width+col
+   if(color[idx]!==0xb5d6b5||roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*.067))continue
+   const Z=depth[idx],X=(col-width*.5)*Z/lens
+   if(top[Math.round(Z*R)*M+Math.round(X*R+M/2)]>-4.4)continue
+   roots.push([col,row])
+   for(let k=0;k<14;k++){
+    const blade=candidates[(trial*14+k)%candidates.length]
+    const x=X+(rand()-.5)*.62,z=Z+(rand()-.5)*.36
+    const u=Math.round(width*.5+lens*x/z),v=Math.round(height*.41+lens*4.4/z)
+    if(u<1||u>=width-1||v>=height||color[v*width+u]!==0xb5d6b5)continue
+    if(top[Math.round(z*R)*M+Math.round(x*R+M/2)]>-4.4)continue
+    fronds.push({...blade,x,y:-4.4,z,L:min(blade.L,z<10?1.65:1.04)})
+   }
+  }
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(!isFinite(z))continue
    worldX[j]=(j%width-width*.5)*z/lens;worldY[j]=(height*.41-floor(j/width))*z/lens
@@ -299,8 +350,17 @@ export function seabed(){
      receivers[used]=j;uv[used]=v*N+u;gain[used++]=d*ny[j]*(color[j]&0x1000000?.28:1)
     }
    }
-   const toon=color[j]&0x1000000
-   const band=shadeBand(d)
+   let band=shadeBand(d)
+   if(color[j]&0x7000000){
+    // World-space pore clusters and fine grain are baked once, without image maps.
+    const u=(X+.43*z)*14,v=(Y-.61*z)*14
+    const a=u+.17*sin(v*3)+.43*floor(v),b=v+.13*cos(u*4)
+    const radius=Math.hypot(a-floor(a)-.5,b-floor(b)-.5)
+    const pores=.063*Math.exp(-390*(radius-.24)**2)-.078*Math.exp(-50*radius*radius)
+    const grain=.027*sin(u*13+sin(v*8))*cos(v*11)+.026*sin(u*1.6+v)
+    band+=(pores+grain)*min(1,10/z)
+    if(color[j]&0x4000000)band=.85+.14*band
+   }
    base[j]=pack(color[j]&0xffffff,band,fog[j])
   }
  }
@@ -365,7 +425,11 @@ export function seabed(){
    }
   }
  }
- return {build,draw}
+ function reuse(bytes){
+  frame=new ImageData(new Uint8ClampedArray(bytes),width,height)
+  pixels=new Uint32Array(bytes)
+ }
+ return {build,draw,reuse}
 }
 
 export function direction(){

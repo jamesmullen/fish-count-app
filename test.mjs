@@ -99,3 +99,22 @@ const loopMid=reef.draw(5).data.slice()
 assert.notDeepEqual(loopStart,loopMid)
 assert.deepEqual(loopStart,reef.draw(0).data)
 console.log('Baked lighting playback is deterministic')
+
+// Exercise the worker's actual ownership handoff without a browser.
+globalThis.ImageData=class {
+ constructor(a,b,c){
+  this.width=c?b:a;this.height=c||b
+  this.data=c?a:new Uint8ClampedArray(a*b*4)
+ }
+}
+let returned
+globalThis.self={postMessage(frame,transfer){
+ const received=structuredClone(frame,{transfer})
+ returned=received.data.buffer
+ assert.equal(returned.byteLength,received.width*received.height*4)
+ assert(received.data.some(value=>value>0))
+ assert.equal(frame.data.byteLength,0)
+}}
+await import('./current.js')
+for(let i=0;i<5;i++)self.onmessage({data:{width:i===0?400:i===3?340:0,height:320,t:i/60,recycled:returned}})
+console.log('Worker transfer, recycling and resize passed')
