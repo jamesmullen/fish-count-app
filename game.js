@@ -9,7 +9,14 @@ const surface=()=>document.createElement('canvas')
 const bg=surface(),skyContext=bg.getContext('2d'),buffer=surface(),reef=seabed(),renderBuffer=buffer.getContext('2d')
 document.body.insertBefore(bg,renderer.domElement)
 let worker,ready=false,busy=false,dirty=true
+const fps=document.createElement('output')
+fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
+fps.setAttribute('aria-live','off')
+fps.textContent='FPS …'
+document.body.append(fps)
+let frames=0,reefFrames=0,since=performance.now()
 function present(data){
+ reefFrames++
  if(buffer.width!==data.width||buffer.height!==data.height){buffer.width=data.width;buffer.height=data.height}
  renderBuffer.putImageData(data,0,0);ready=true
 }
@@ -19,9 +26,9 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=5')
+  worker=new Worker('current.js?v=6')
   worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);busy=false}
-  worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},2400)
+  worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},8000)
  }catch{worker=null}
 }
 function habitat(){
@@ -234,6 +241,12 @@ function animate(ms){
  root.scale.setScalar(size*(done?1+.05*sin(t*9+i):Math.min(1,Math.max(.1,(ms-started)/390+.15))))
  })
  renderer.render(scene,camera)
+ frames++
+ const elapsed=ms-since
+ if(elapsed>=1000){
+  fps.textContent=Math.round(frames*1000/elapsed)+' FPS · Reef '+Math.round(reefFrames*1000/elapsed)+' FPS'
+  frames=reefFrames=0;since=ms
+ }
 }
 const habitats={reef:{score:'tide.mp3'}}
 const music=new Audio(habitats.reef.score);music.loop=true;music.volume=.36
@@ -317,12 +330,11 @@ document.fonts.ready.then(layout);round();renderer.setAnimationLoop(animate)
 function software(){
  const canvas=document.createElement('canvas'),c=canvas.getContext('2d')
  const tile=document.createElement('canvas'),ctx=tile.getContext('2d')
- let S
+ let S,frame,pixels,depth
  function fish(f){
- const s=Math.ceil(Math.min(150,1.8*S*f.size)),w=4*s,h=2*s
- if(tile.width!==w){tile.width=w;tile.height=h}
- const frame=ctx.createImageData(w,h),pixels=new Uint32Array(frame.data.buffer)
- const depth=new Float32Array(w*h).fill(-Infinity)
+ const s=Math.ceil(Math.min(150,1.4*S*f.size)),w=4*s,h=2*s
+ if(!frame||tile.width!==w){tile.width=w;tile.height=h;frame=ctx.createImageData(w,h);pixels=new Uint32Array(frame.data.buffer);depth=new Float32Array(w*h)}
+ pixels.fill(0);depth.fill(-Infinity)
  const normal=new T.Matrix3(),p=new T.Vector3(),n=new T.Vector3()
  f.root.updateMatrixWorld()
  f.root.traverse(o=>{
@@ -330,7 +342,7 @@ function software(){
  const m=o.matrixWorld,geo=o.geometry,idx=geo.index.array,attr=geo.attributes
  const k=s/f.root.scale.x,ink=o.material.uniforms.ink.value.clone().convertLinearToSRGB()
  normal.getNormalMatrix(m)
- const data=new Float32Array(attr.position.count*5)
+ const data=geo.userData.scratch??=new Float32Array(attr.position.count*5)
  for(let i=0,j=0;i<attr.position.count;i++,j+=5){
  p.fromBufferAttribute(attr.position,i)
  data[j+4]=Math.min(Math.abs(p.x-.39+.14*p.y-.26*p.y*p.y)-.116,Math.abs(p.x+.29-.16*Math.exp(-30*p.y*p.y))-.145,Math.abs(p.x+.84)-.074)

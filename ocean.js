@@ -7,7 +7,7 @@ export function seabed(){
  let width,height,lens,frame,pixels,seed=78
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  const pick=a=>a[floor(rand()*a.length)]
- let depth,nx,ny,nz,color,top,fronds,mask,raw,scratch,shadowPhase
+ let protectedArea,worldX,worldY,fog,sw,sh,depth,nx,ny,nz,color,top,fronds,mask,raw,scratch,shadowPhase
  const M=1536,R=24
  function triangle(a,b,c,ink,blade=false){
   const u=b.x-a.x,v=b.y-a.y,r=c.x-a.x,l=c.y-a.y,det=u*l-v*r
@@ -18,7 +18,7 @@ export function seabed(){
    const B=((x-a.x)*l-(y-a.y)*r)/det,C=((y-a.y)*u-(x-a.x)*v)/det,A=1-B-C
    if(min(A,B,C)<-.00001)continue
    const j=y*width+x,Z=1/(A/a.z+B/b.z+C/c.z)
-   if(Z>depth[j])continue
+   if(Z>depth[j]||blade&&protectedArea[j])continue
    const X=A*a.i+B*b.i+C*c.i,Y=A*a.j+B*b.j+C*c.j,F=A*a.k+B*b.k+C*c.k
    const k=(blade&&F<0?-1:1)/Math.sqrt(X*X+Y*Y+F*F+.000001)
    if(blade){
@@ -52,7 +52,7 @@ export function seabed(){
    face(a[i],b[i],b[j],ink);face(a[i],a[j],b[j],ink)
   }
  }
- const rockGeo=[3,6,10].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
+ const rockGeo=[3,5,7].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
  function rock(x,y,z,w,h){
   const ink=pick([0x246076,0x3a747a,0x326383,0x427d82,0x315875])
   const geo=rockGeo[z>20?0:z>12?1:2],points=[]
@@ -60,11 +60,18 @@ export function seabed(){
    const a=geo.getX(i),b=geo.getY(i),c=geo.getZ(i)
    // Differentiate a gently displaced sphere for continuous normals across faces.
    const u=a*5+x,v=b*5+z,q=7*c+3*b
-   const f=1+.083*sin(u)*cos(v)+.042*sin(q)
-   const A=.415*cos(u)*cos(v),B=-.415*sin(u)*sin(v)+.126*cos(q),C=.294*cos(q)
+   const f=1+.109*sin(u)*cos(v)+.042*sin(q)
+   const A=.545*cos(u)*cos(v),B=-.545*sin(u)*sin(v)+.126*cos(q),C=.294*cos(q)
    const k=f+a*A+b*B+c*C,I=(a*k-A)/w
    points[i%3]=vertex(x+w*(a*f+.14*b*f),y+h*b*f,z+w*c*f*.84,I,(b*k-B-.14*w*I)/h,(C-c*k)/(w*.84))
-   if(i%3===2)face(points[0],points[1],points[2],ink)
+   if(i%3===2){
+    // Blend a broad facet normal into the continuous surface.
+    for(const key of ['i','j','k']){
+     const avg=(points[0][key]+points[1][key]+points[2][key])/3
+     for(const p of points)p[key]=.68*p[key]+.32*avg
+    }
+    face(points[0],points[1],points[2],ink)
+   }
   }
  }
  function plates(x,y,z,size){
@@ -100,18 +107,18 @@ export function seabed(){
   for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.17,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,3)
  }
  function mushroom(x,y,z,size){
-  const ink=pick([0xff9752,0xff7557,0xedcf67])
-  for(let j=0;j<3;j++){
-   let prev
-   const rad=size*(.47-.06*j)
-   for(const [f,h] of [[.01,0],[1,.09],[.87,.33],[.38,.49],[.09,.36],[0,.28]]){
-    const row=Array.from({length:96},(_,i)=>{
-     const a=tau*i/96,r=f*rad,flute=i%2?.64:-.64
-     return vertex(x+j*.41*size+r*cos(a),y+.22*size+rad*(h+.052*(i%2)-f*.33*sin(a)),z+r*sin(a)-j*.23,cos(a)*f-sin(a)*flute,.77,.33-sin(a)*f-cos(a)*flute)
-    })
-    if(prev)strip(prev,row,f===0?0x953837:ink)
-    prev=row
-   }
+  const ink=pick([0xfc8840,0xfa5269,0xe8ba52])
+  const rad=size*.65
+  // Seat the underside below the sampled rock, with a raised, ribbed oral disc.
+  let prev
+  for(const [f,h] of [[.001,-.19],[.44,-.12],[.94,.16],[1,.23],[.94,.32],[.65,.49],[.32,.55],[.12,.51],[.001,.38]]){
+   const row=Array.from({length:112},(_,i)=>{
+    const a=tau*i/112,r=f*rad*(1+.023*cos(5*a)),ridge=i%2?.69:-.69
+    return vertex(x+r*cos(a),y+rad*(h+.045*(i%2)*f+.39*f*sin(a)),z+r*sin(a),
+     cos(a)*f-sin(a)*ridge,.91,.39-sin(a)*f-cos(a)*ridge)
+   })
+   if(prev)strip(prev,row,(f<.01?0x802936:h===.23?0xffdf9a:ink)|0x2000000)
+   prev=row
   }
  }
  function halimeda(x,y,z,size){
@@ -140,18 +147,21 @@ export function seabed(){
   }
  }
  function grass(x,y,z,size){
-  for(let i=0;i<18;i++)fronds.push({x:x+rand()*.5,y,z:z+rand()*.33,L:size*(.43+.7*rand()),bend:rand()*1.32-.66,phase:rand()*tau,ink:pick([0x20ac82,0x80bd52,0x2ea678,0x1a8671,0x91c563])})
+  for(let i=0;i<12;i++)fronds.push({x:x+rand()*.5,y,z:z+rand()*.33,L:size*(.43+.7*rand()),bend:rand()*1.32-.66,phase:rand()*tau,ink:pick([0x20ac82,0x80bd52,0x2ea678,0x1a8671,0x91c563])})
  }
  function build(w,h){
   seed=831;fronds=[]
-  const scale=min(1,1160/w,865/h)
+  const scale=min(1,960/w,720/h)
   width=Math.round(w*scale);height=Math.round(h*scale)
   lens=height*1.06
   // Resolution is independent of the CSS viewport.
   frame=new ImageData(width,height);pixels=new Uint32Array(frame.data.buffer)
   const buf=()=>new Float32Array(width*height)
   depth=buf().fill(Infinity);color=new Uint32Array(depth.length);nx=buf();ny=buf();nz=buf()
-  mask=buf();raw=buf();scratch=buf();shadowPhase=-1
+  sw=Math.ceil(width/2);sh=Math.ceil(height/2)
+  mask=new Float32Array(sw*sh);raw=mask.slice();scratch=mask.slice();
+  worldX=buf();worldY=buf();fog=buf();protectedArea=new Uint8Array(depth.length)
+  const sites=[],caps=[];shadowPhase=-1
   top=new Float32Array(M*M).fill(-10)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
    const j=y*width+x,z=4.4*lens/(y-height*.41)
@@ -167,13 +177,30 @@ export function seabed(){
     for(let k=-1;k<=1;k++){
      const X=x+w*k*.54,Y=y-.38+rand()*.24,D=z-w*.37
      rock(X,Y-.58,D,w*.53,.74)
-     if(Z<30)(Z>16?pick([plates,coral]):pick([plates,coral,mushroom,halimeda]))(X,Y,D,.64+rand()*.71)
+     if(Z<30){
+      const species=Z>16?pick([plates,coral]):pick([plates,coral,mushroom,halimeda])
+      sites.push({species,X,Y,D,size:.64+rand()*.71})
+     }
      if(Z<17&&rand()<.64)grass(X,Y-.36,D-.54,1.04+rand()*.85)
     }
     x+=w*1.39
    }
   }
   for(let x=-width*4/lens;x<width*4/lens;x+=1.15)grass(x,-4.57,7.4,1.2+rand()*1.25)
+  // Sample before drawing any coral so only rock surfaces can support discs.
+  for(const site of sites)if(site.species===mushroom){
+   const {X,D,size}=site
+   site.Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
+   if(site.Y>-9)caps.push(site)
+  }
+  for(const {species,X,Y,D,size} of sites)if(Y>-9)species(X,Y,D,size)
+  fronds=fronds.filter(f=>!caps.some(c=>(f.x-c.X)**2+(f.z-c.D)**2<(.69*c.size+.26+f.L*abs(f.bend)*.5)**2))
+  for(let j=0;j<depth.length;j++){
+   const z=depth[j];if(!isFinite(z))continue
+   worldX[j]=(j%width-width*.5)*z/lens;worldY[j]=(height*.41-floor(j/width))*z/lens
+   fog[j]=min(.94,max(.025,(z-7)*.034))
+   protectedArea[j]=(color[j]>>>25)&1
+  }
   fronds.sort((a,b)=>b.z-a.z)
  }
  let sx,sy,sz
@@ -183,9 +210,10 @@ export function seabed(){
  }
  function shadows(px,pz){
   // Interleave samples after initialization to bound the per-frame cost.
-  for(let j=max(0,shadowPhase);j<depth.length;j+=shadowPhase<0?1:4){
+  for(let cell=max(0,shadowPhase);cell<raw.length;cell+=shadowPhase<0?1:4){
+   const j=(cell%sw)*2+floor(cell/sw)*2*width
    const z=depth[j];if(z===Infinity)continue
-   const X=(j%width-width*.5)*z/lens,Y=(height*.41-floor(j/width))*z/lens
+   const X=worldX[j],Y=worldY[j]
     // Filter visibility comparisons, not height, so separate surfaces stay separate.
     let shade=0
     for(let h=.2;h<5;h*=1.84){
@@ -197,11 +225,11 @@ export function seabed(){
      shade=max(shade,(p+(q-p)*u)*(1-v)+(r+(s-r)*u)*v)
      if(shade>.99)break
     }
-    raw[j]=shade
+    raw[cell]=shade
 
   }
   // Feather only the occlusion channel, keeping material boundaries sharp.
-  for(const stride of [1,width]){
+  for(const stride of [1,sw]){
    const src=stride===1?raw:scratch,dst=stride===1?scratch:mask
    for(let j=0;j<src.length;j++){
     if(j<3*stride||j>=src.length-3*stride){dst[j]=src[j];continue}
@@ -216,10 +244,10 @@ export function seabed(){
   pixels.fill(0)
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(z===Infinity)continue
-   const X=(j%width-width*.5)*z/lens,Y=(height*.41-floor(j/width))*z/lens
+   const X=worldX[j],Y=worldY[j]
    let d=max(0,sx*nx[j]+sy*ny[j]+sz*nz[j]),beam=0
    if(d>.03){
-    d*=1-.63*mask[j]
+    d*=1-.63*mask[(floor(j/width)>>1)*sw+((j%width)>>1)]
     if(ny[j]>.18&&d>.18){
      const u=floor((X-Y*px)*N/3.6+N*100)%N,v=floor((z+Y*pz)*N/3.6+N*10)%N
      beam=min(.92,max(0,energy[v*N+u]-.69)*.31)*d*ny[j]
@@ -227,14 +255,15 @@ export function seabed(){
    }
    const toon=color[j]&0x1000000
    const band=toon?.44+.42*min(1,max(0,(d-.22)*22))+.36*min(1,max(0,(d-.71)*21)):.39+.76*d
-   pixels[j]=pack(color[j]&0xffffff,band+beam*(toon?.28:1),min(.94,max(.025,(z-7)*.034)))
+   pixels[j]=pack(color[j]&0xffffff,band+beam*(toon?.28:1),fog[j])
   }
   for(const {x,y,z,L,bend,phase,ink} of fronds){
+   if(abs(x)>width*z/(2*lens)+L||y+L<-.59*height*z/lens)continue
    let prev
-   for(let i=0;i<=10;i++){
-    const f=i/10,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.047*f*sin(t*.56+phase*.3+f*2)
+   for(let i=0;i<=6;i++){
+    const f=i/6,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.047*f*sin(t*.56+phase*.3+f*2)
     const X=x+L*f*b,Y=y+L*f*(1-.47*b*b),Z=z+.23*L*f*cos(phase)
-    const w=.034*L*(1-.52*f)*(i===10?.27:1)
+    const w=.034*L*(1-.52*f)*(i===6?.27:1)
     const row=[-1,0,1].map(q=>vertex(X+q*w*cos(a),Y-b*q*w,Z+q*w*sin(a)+q*q*w*.32,sin(a)+q*.49,.31-b*sin(a),cos(a)-q*.48))
     if(prev)for(let k=0;k<2;k++){
      triangle(prev[k],row[k],row[k+1],ink,true);triangle(prev[k],row[k+1],prev[k+1],ink,true)
