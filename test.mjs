@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const code=fs.readFileSync('game.js','utf8')
 const part=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)))
 const run=new Function('T','assert',`
-const {sin,cos,PI}=Math
+const {sin,cos,PI}=Math,sun=new T.Vector3()
 ${part('const scene=', 'const renderer=')}
 ${part('const group=', 'let count=')}
 ${part('let W\nfunction places','function layout')}
@@ -51,3 +51,23 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
 console.log('120 projected layouts passed')
 `)
 run(T,assert)
+
+globalThis.ImageData=class{
+ constructor(width,height){this.data=new Uint8ClampedArray(width*height*4)}
+}
+const {seabed}=await import('./ocean.js')
+const reef=seabed()
+reef.build(640,400)
+const energy=new Float32Array(160*160)
+const first=reef.draw(0,energy,160).data.slice()
+const second=reef.draw(2,energy,160).data.slice()
+energy.fill(3)
+const lit=reef.draw(2,energy,160).data
+let shifts=0,caustic=0
+for(let i=0;i<lit.length;i+=4){
+ if(first[i]!==second[i])shifts++
+ if(lit[i]!==second[i]){caustic++;assert(second[i+3]===255)}
+}
+assert(shifts>10000 && caustic>1000)
+assert(lit[(332*640+320)*4+3]===255)
+console.log({shifts,caustic})

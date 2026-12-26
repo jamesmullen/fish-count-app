@@ -6,4 +6,4 @@ Count the clownfish, then tap a number or press 1–9 or 0 for ten. A first-try 
 
 This slice contains one species and habitat. Counts cycle through shuffled sets of ten. Test in portrait and landscape, including wrong answers, restart and automatic advance.
 
-Run node test.mjs for camera projection and visibility checks. To regenerate the three lit reef passes, run blender -b -t 8 -P reef.py with Blender 4.3. The browser composites those passes with fixed positions and animated water.
+Run node test.mjs for projection and lighting tests. ocean.js rasterizes 3D surfaces into depth, normal and material buffers at viewport changes. current.js relights the geometry and renders swaying grass in a Web Worker. The main thread uses the same renderer if workers are unavailable. There are no background image assets.
