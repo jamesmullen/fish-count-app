@@ -48,6 +48,7 @@ shaft.width=144;shaft.height=384
  c.putImageData(f,0,0)
 }
 let litAt=-1
+const wake=[]
 function backdrop(t){
  const w=bg.width,h=bg.height,c=skyContext
  const sky=c.createLinearGradient(0,0,0,h)
@@ -82,7 +83,18 @@ function backdrop(t){
  for(let i=0;i<100;i++){
  const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(i%11?.012+i%5*.006:.073+i%4*.015))%1)
  if(i%11){c.fillStyle='#ceffff65';c.fillRect(x,y,1.45,1.45);continue}
- const r=Math.min(28,(.009+.016*(.5+.5*cos(i*3.7)))*h)
+ const r=Math.min(17,(.006+.011*(.5+.5*cos(i*3.7)))*h)
+ bubble(c,x,y,r,t,i)
+ }
+ for(let i=wake.length-1;i>=0;i--){
+  const p=wake[i],age=t-p.t
+  if(age>=.91){wake.splice(i,1);continue}
+  c.globalAlpha=Math.max(0,1-age/.91)
+  bubble(c,w/2+h*.1*(p.x+.05*sin(age*6+i)),h*(.5-.1*(p.y+age*p.speed)),p.r*h,t,i)
+ }
+ c.globalAlpha=1
+}
+function bubble(c,x,y,r,t,i){
  c.save();c.translate(x,y);c.rotate(.18*sin(t*3+i));c.scale(1+.06*sin(t*4+i),.88)
  const shell=c.createRadialGradient(0,-r*.24,r*.13,0,0,r)
  ;[[0,'#1b7e9c12'],[.54,'#04446152'],[.76,'#63ddfc66'],[.91,'#e3ffffc4'],[1,'#0757766e']].forEach(([k,v])=>shell.addColorStop(k,v))
@@ -90,16 +102,16 @@ function backdrop(t){
  c.fillStyle='#f1ffffed';c.beginPath();c.ellipse(-.32*r,-.56*r,r*.33,r*.15,-.52,0,PI*2);c.fill()
  c.fillStyle='#baffffd0';c.beginPath();c.ellipse(.25*r,.59*r,r*.25,r*.094,-.3,0,PI*2);c.fill();c.restore()
  }
- }
+
 const waterTime={value:0}
 const sun=new T.Vector3()
 const group=p=>{let g=new T.Group();p.add(g);return g}
 const ball=new T.SphereGeometry(1,32,20)
 function paint(color,body=false){
  return new T.ShaderMaterial({uniforms:{ink:{value:new T.Color(color)},sun:{value:sun},t:waterTime},vertexShader:`
- varying vec3 n,p;void main(){p=position;n=normalMatrix*normal;
+ varying float haze;varying vec3 n,p;void main(){haze=clamp((3.-modelMatrix[3].z)/5.,0.,1.);p=position;n=normalMatrix*normal;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform vec3 ink;uniform vec3 sun;uniform float t;varying vec3 n,p;
+ fragmentShader:`varying float haze;uniform vec3 ink;uniform vec3 sun;uniform float t;varying vec3 n,p;
  void main(){vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.),c=ink;
  ${body?`float stripe=min(min(abs(p.x-.49+.12*p.y-.95*p.y*p.y)-.089,abs(p.x+.237-.137*exp(-30.*p.y*p.y))-.121),abs(p.x+.824)-.092);
  if(stripe<.032)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3( .87,.96,1.);`:''}
@@ -107,7 +119,7 @@ function paint(color,body=false){
  float shimmer=.92+.08*sin(p.x*4.+t*1.9+p.y*2.);
  c*=vec3(.86,1.,1.12)*(.58+.64*max(d,0.))*shimmer;c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(1.-abs(N.z),3.);
- gl_FragColor=vec4(c,1.);
+ gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.145*haze),1.);
  #include <colorspace_fragment>
  }`})
 }
@@ -196,7 +208,9 @@ function places(width,height,upper,lower,total){
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
- for(let j=0;j<n;j++)result.push({size,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:Math.min(dx*.5-1.77*size,4.6*size)})
+ for(let j=0;j<n;j++){const index=result.length,layer=(index*3+Math.floor(index/5))%5
+ const bodySize=size*(1-.022*layer-.022*(index%2))
+ result.push({size:bodySize,z:3-1.25*layer,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:Math.min(dx*.5-1.77*size,4.6*size)})}
  }
  return result
 }
@@ -210,25 +224,44 @@ function layout(){
  if(bg.width!==innerWidth||bg.height!==innerHeight)habitat()
  const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
  const lower=Math.min($('footer').getBoundingClientRect().top-8,innerHeight*.78)
- const slots=places(innerWidth,innerHeight,upper,lower,count)
- school.forEach((f,i)=>{f.root.visible=i<count;if(i<count)Object.assign(f,slots[i])})
+ const slots=places(innerWidth,innerHeight,upper,innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*.57)):lower,count)
+ wake.length=0
+ school.forEach((f,i)=>{f.root.visible=i<count;if(i<count)Object.assign(f,slots[i],{burst:undefined,heading:undefined})})
 }
 window.onresize=layout
 window.addEventListener('pointerdown',event=>{
  if(event.target.closest('button,header,footer'))return
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
- const hit=school.slice(0,count).find(f=>{
+ const hit=school.slice(0,count).sort((a,b)=>b.z-a.z).find(f=>{
   const p=f.root.position,k=f.size
   return ((x-p.x)/(k*1.51+.09))**2+((y-p.y)/(k*.64+.09))**2<=1
  })
  if(!hit)return
- const u=Math.max(-1,Math.min(1,(hit.root.position.x-hit.x)/hit.range))
- const right=Math.abs(u)>.52?u<0:x<=hit.root.position.x
- const phase=Math.asin(u)
- hit.yaw=hit.root.rotation.y;hit.phase=right?phase:PI-phase
+ const start=hit.root.position.x,limit=5*innerWidth/innerHeight-1.8*hit.size
+ let dir=x<=start?1:-1
+ if(limit-dir*start<Math.min(3*hit.size,limit))dir=-dir
+ hit.from=start;hit.dir=dir
+ hit.to=start+dir*Math.min(limit-dir*start,Math.max(4.6*hit.size,.87*limit))
+ hit.yaw=hit.root.rotation.y
  hit.burst=performance.now()
- hit.boost=Math.min(1.36,2.6*hit.size/hit.range)
+ hit.nextPuff=.12
 })
+function escapeFish(f,age,t){
+ const p=f.root.position,home=p.x
+ const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)}
+ const out=ease((age-.065)/.52),back=ease((age-.65)/1.65)
+ const end=f.from+(f.to-f.from)*out
+ p.x=end+(home-end)*back
+ const returning=Math.tanh((home-f.to)/f.size*2)
+ const turn=ease((age-.49)/.31),settle=ease((age-1.92)/.38)
+ const facing=f.dir+(returning-f.dir)*turn
+ f.heading=-PI/2+1.43*(facing*(1-settle)+Math.tanh(5*cos(f.phase))*settle)
+ if(age>=f.nextPuff&&age<.59){
+  f.nextPuff=age+.039
+  wake.push({x:p.x-f.dir*f.size*1.32,y:p.y+f.size*(random()-.5)*.32,t,r:.002+random()*.004,speed:.38+.55*random()})
+ }
+ if(back===1)f.burst=f.heading=undefined
+}
 let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
@@ -238,10 +271,11 @@ function animate(ms){
  f.phase??=i*4.31+.32
  const elapsed=Math.max(0,ms-(f.burst??-5000))*.001
  const rush=Math.exp(-elapsed*4.8)
- f.phase+=dt*(speed+4.8*(f.boost||0)*rush)
+ f.phase+=dt*speed
  const phase=f.phase,beat=t*6+i*7+4*PI*(1-rush)
- root.position.set(x+range*sin(phase),y+size*.126*sin(phase*2+i),1)
- const yaw=-PI/2+1.43*Math.tanh(5*cos(phase))+.075*sin(beat)
+ root.position.set(x+range*sin(phase),y+size*.126*sin(phase*2+i),school[i].z??1)
+ if(school[i].burst!=null)escapeFish(school[i],elapsed,t)
+ const yaw=school[i].heading??(-PI/2+1.43*Math.tanh(5*cos(phase))+.075*sin(beat))
  root.rotation.y=yaw+((school[i]?.yaw??yaw)-yaw)*Math.max(0,1-((ms-(school[i]?.burst??-5000))/155))
  root.rotation.z=.09*cos(phase*2+i)
  root.rotation.x=.1*sin(phase)
@@ -381,6 +415,7 @@ function software(){
  const light=A*data[a+3]+B*data[b+3]+D*data[d+3]
  const gloss=(.75+.37*Math.max(0,light))*(.96+.04*sin(X/s*4+waterTime.value*1.9));red*=gloss*.94;g*=gloss;blue*=gloss*1.1;if(light<-.07){red*=.82;g*=.65;blue*=.83}
  if(light>.78){red+=24;g+=24;blue+=15}
+ const haze=.025*(3-f.z);red+=(19-red)*haze;g+=(153-g)*haze;blue+=(184-blue)*haze
  pixels[j]=0xff000000|(Math.min(255,blue)<<16)|(Math.min(255,g)<<8)|Math.min(255,red)
  }
  }
@@ -391,7 +426,7 @@ function software(){
  }
  function render(){
  c.clearRect(0,0,canvas.width,canvas.height)
- school.slice(0,count).forEach(fish)
+ school.slice(0,count).sort((a,b)=>a.z-b.z).forEach(fish)
  }
  return {domElement:canvas,setPixelRatio(){},setSize(w,h){canvas.width=w;canvas.height=h;S=h/10},render,setAnimationLoop(fn){function loop(t){fn(t);requestAnimationFrame(loop)}requestAnimationFrame(loop)}}
 }

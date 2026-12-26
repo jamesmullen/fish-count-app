@@ -74,25 +74,37 @@ assert(lit[(332*640+320)*4+3]===255)
 console.log({shifts,caustic})
 
 const checkTap=new Function('assert',`
-const {sin,cos,PI}=Math,innerWidth=1159,innerHeight=865
+const {sin,cos,PI,random}=Math,wake=[]
+for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932]]){
 let callback
 const window={addEventListener(_,fn){callback=fn}}
 const performance={now:()=>2000}
 ${part('function places','function project')}
 ${part("window.addEventListener('pointerdown'",'let previous=')}
 for(let countTest=1;countTest<=10;countTest++){
- const schoolTest=places(innerWidth,innerHeight,148,655,countTest)
+ const schoolTest=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.57,countTest)
  school=schoolTest;count=countTest
  for(const f of school)f.root={position:{x:f.x,y:f.y},rotation:{y:0}}
  for(const f of school){
- callback({target:{closest:()=>false},clientX:innerWidth/2+f.x*86.5,clientY:innerHeight/2-f.y*86.5})
- assert(f.boost>0&&f.burst===2000)
- assert(Math.abs(f.range*Math.sin(f.phase+f.boost))>.25*f.size)
+ callback({target:{closest:()=>false},clientX:innerWidth/2+f.x*innerHeight/10,clientY:innerHeight/2-f.y*innerHeight/10})
+ assert(f.burst===2000)
+ f.phase=0
+ for(let step=0;step<=140;step++){
+  f.root.position.x=f.x
+  escapeFish(f,step/60,step/60)
+  assert(Math.abs(f.root.position.x)+1.7*f.size<5*innerWidth/innerHeight)
+  if(step===36)assert(Math.abs(f.root.position.x-f.x)>1.8*f.size)
  }
+ assert.equal(f.burst,undefined)
+ assert(Math.abs(f.root.position.x-f.x)<1e-6)
+ assert(wake.length>=6)
+ wake.length=0
+ }
+}
 }
 `.replace('const window=', 'let school,count;const window='))
 checkTap(assert)
-console.log('55 tap targets passed')
+console.log('220 tap targets passed')
 
 const loopStart=reef.draw(0).data.slice()
 const loopMid=reef.draw(5).data.slice()
