@@ -4,7 +4,7 @@ const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,5,-5,.1,60)
 camera.position.z=20
 const renderer=document.createElement("canvas").getContext("webgl2") ? new T.WebGLRenderer({alpha:true,antialias:true}) : software()
 document.body.append(renderer.domElement)
-import {seabed} from './ocean.js'
+import {seabed,direction} from './ocean.js'
 const surface=()=>document.createElement('canvas')
 const bg=surface(),skyContext=bg.getContext('2d'),buffer=surface(),reef=seabed(),renderBuffer=buffer.getContext('2d')
 document.body.insertBefore(bg,renderer.domElement)
@@ -19,7 +19,7 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=4')
+  worker=new Worker('current.js?v=5')
   worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);busy=false}
   worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},2400)
  }catch{worker=null}
@@ -65,12 +65,15 @@ function backdrop(t){
   c.drawImage(buffer,0,0,w,h)
  }
  const ray=c.createLinearGradient(0,0,0,h*.88)
- ray.addColorStop(0,'#fffbd729');ray.addColorStop(1,'#abffe900')
+ ray.addColorStop(0,'#fffbd719');ray.addColorStop(1,'#abffe900')
  c.fillStyle=ray
- for(let i=0;i<21;i++){
- const x=w*(.45+.6*cos(i*4.8))+.013*h*sin(.37*t+i),r=h*(.006+.095*(.5+.5*cos(i*37))**4)
- c.beginPath();c.moveTo(x,0);c.lineTo(x+r,0);c.lineTo(x+1.5*r-h*.72*sun.x,h*.88);c.lineTo(x-h*.72*sun.x,h*.88);c.fill()
+ for(let i=0;i<15;i++){
+ const x=w*(.45+.6*cos(i*4.8))+.003*h*sin((.13+i*.009)*t+i),r=h*(.006+.095*(.5+.5*cos(i*37))**4)
+ const lean=h*(.221+.012*cos(i)+.004*sin(i*8+t*(.19+i*.012)))
+ c.globalAlpha=.64+.29*sin(i*4+t*(.27+i*.013))
+ c.beginPath();c.moveTo(x,0);c.lineTo(x+r,0);c.lineTo(x+1.5*r-lean,h*.88);c.lineTo(x-lean,h*.88);c.fill()
  }
+ c.globalAlpha=1
  for(let i=0;i<100;i++){
  const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(.019+i%5*.009))%1)
  if(i%5){c.fillStyle='#ceffff65';c.fillRect(x,y,1.45,1.45);continue}
@@ -83,19 +86,21 @@ function backdrop(t){
  c.fillStyle='#baffffd0';c.beginPath();c.ellipse(.25*r,.59*r,r*.25,r*.094,-.3,0,PI*2);c.fill();c.restore()
  }
  }
+const waterTime={value:0}
 const sun=new T.Vector3()
 const group=p=>{let g=new T.Group();p.add(g);return g}
 const ball=new T.SphereGeometry(1,32,20)
 function paint(color,body=false){
- return new T.ShaderMaterial({uniforms:{ink:{value:new T.Color(color)},sun:{value:sun}},vertexShader:`
+ return new T.ShaderMaterial({uniforms:{ink:{value:new T.Color(color)},sun:{value:sun},t:waterTime},vertexShader:`
  varying vec3 n,p;void main(){p=position;n=normalMatrix*normal;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform vec3 ink;uniform vec3 sun;varying vec3 n,p;
+ fragmentShader:`uniform vec3 ink;uniform vec3 sun;uniform float t;varying vec3 n,p;
  void main(){vec3 N=normalize(n),c=ink;
  ${body?`float stripe=min(min(abs(p.x-.39+.14*p.y-.26*p.y*p.y)-.116,abs(p.x+.29-.16*exp(-30.*p.y*p.y))-.145),abs(p.x+.84)-.074);
  if(stripe<.026)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3(1.,.98,.91);`:''}
  float d=dot(N,sun);
- c*=.9+.15*d;c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
+ float shimmer=.92+.08*sin(p.x*4.+t*1.9+p.y*2.);
+ c*=vec3(.86,1.,1.12)*(.58+.64*max(d,0.))*shimmer;c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(1.-abs(N.z),3.);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
@@ -193,12 +198,35 @@ function layout(){
  school.forEach((f,i)=>{f.root.visible=i<count;if(i<count)Object.assign(f,slots[i])})
 }
 window.onresize=layout
+window.addEventListener('pointerdown',event=>{
+ if(event.target.closest('button,header,footer'))return
+ const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
+ const hit=school.slice(0,count).find(f=>{
+  const p=f.root.position,k=f.size
+  return ((x-p.x)/(k*1.51+.09))**2+((y-p.y)/(k*.64+.09))**2<=1
+ })
+ if(!hit)return
+ const u=Math.max(-1,Math.min(1,(hit.root.position.x-hit.x)/hit.range))
+ const right=Math.abs(u)>.52?u<0:x<=hit.root.position.x
+ const phase=Math.asin(u)
+ hit.yaw=hit.root.rotation.y;hit.phase=right?phase:PI-phase
+ hit.burst=performance.now()
+ hit.boost=Math.min(1.36,2.6*hit.size/hit.range)
+})
+let previous=0
 function animate(ms){
- let t=ms*.001;sun.set(.55*sin(t*.61),0,.24+.18*cos(t*.52));sun.y=Math.sqrt(1-sun.lengthSq());backdrop(t)
+ const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
+ let t=ms*.001;waterTime.value=t;sun.set(...direction(t));backdrop(t)
  school.slice(0,count).forEach(({root,tail,fins,x,y,range,size},i)=>{
- let phase=t*(Math.min(.48,.95*size/range)+i*.008)+i*4.31+.32,beat=t*6+i*7
+ const f=school[i],speed=Math.min(.48,.95*size/range)+i*.008
+ f.phase??=i*4.31+.32
+ const elapsed=Math.max(0,ms-(f.burst??-5000))*.001
+ const rush=Math.exp(-elapsed*4.8)
+ f.phase+=dt*(speed+4.8*(f.boost||0)*rush)
+ const phase=f.phase,beat=t*6+i*7+4*PI*(1-rush)
  root.position.set(x+range*sin(phase),y+size*.126*sin(phase*2+i),1)
- root.rotation.y=-PI/2+1.43*Math.tanh(5*cos(phase))+.075*sin(beat)
+ const yaw=-PI/2+1.43*Math.tanh(5*cos(phase))+.075*sin(beat)
+ root.rotation.y=yaw+((school[i]?.yaw??yaw)-yaw)*Math.max(0,1-((ms-(school[i]?.burst??-5000))/155))
  root.rotation.z=.09*cos(phase*2+i)
  root.rotation.x=.1*sin(phase)
  tail.rotation.y=.63*sin(beat-.85)
@@ -251,6 +279,7 @@ $('#sound').onclick=()=>{
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
 function round(){
+ for(const f of school)f.burst=undefined
  clearTimeout(timer);done=miss=false;started=performance.now()
  if(!bag.length){
  bag=Array.from({length:10},(_,i)=>i+1)
@@ -329,7 +358,7 @@ function software(){
  else if(stripe<.026){red=30;g=26;blue=49}
  }
  const light=A*data[a+3]+B*data[b+3]+D*data[d+3]
- red*=.9+.15*light;g*=.89+.18*light;if(light<-.07){red*=.82;g*=.65;blue*=.83}
+ const gloss=(.75+.37*Math.max(0,light))*(.96+.04*sin(X/s*4+waterTime.value*1.9));red*=gloss*.94;g*=gloss;blue*=gloss*1.1;if(light<-.07){red*=.82;g*=.65;blue*=.83}
  if(light>.78){red+=24;g+=24;blue+=15}
  pixels[j]=0xff000000|(Math.min(255,blue)<<16)|(Math.min(255,g)<<8)|Math.min(255,red)
  }

@@ -99,6 +99,40 @@ export function seabed(){
   }
   for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.17,size*(.27+.26*rand()),size*(rand()-.5)*.52,.083*size,3)
  }
+ function mushroom(x,y,z,size){
+  const ink=pick([0xff9752,0xff7557,0xedcf67])
+  for(let j=0;j<3;j++){
+   let prev
+   const rad=size*(.47-.06*j)
+   for(const [f,h] of [[.01,0],[1,.09],[.87,.33],[.38,.49],[.09,.36],[0,.28]]){
+    const row=Array.from({length:96},(_,i)=>{
+     const a=tau*i/96,r=f*rad,flute=i%2?.64:-.64
+     return vertex(x+j*.41*size+r*cos(a),y+.22*size+rad*(h+.052*(i%2)-f*.33*sin(a)),z+r*sin(a)-j*.23,cos(a)*f-sin(a)*flute,.77,.33-sin(a)*f-cos(a)*flute)
+    })
+    if(prev)strip(prev,row,f===0?0x953837:ink)
+    prev=row
+   }
+  }
+ }
+ function halimeda(x,y,z,size){
+  for(let b=-2;b<=2;b++){
+   let X=x,Y=y,Z=z
+   for(let j=0;j<4;j++){
+    const a=b*.34+.22*sin(j*3+b),r=size*(.145+.06*rand()),dx=sin(a)*r,dy=cos(a)*r
+    const ink=pick([0x83bd39,0x71c341,0xb2d945,0x419238])
+    let prev
+    for(const f of [.01,.78,1]){
+     const row=Array.from({length:14},(_,i)=>{
+      const t=tau*i/14,u=cos(t)*f*(.81+.2*sin(t))*(1+.055*cos(6*t)),v=sin(t)*f
+      return vertex(X+dx+dy*u+dx*v,Y+dy-dx*u+dy*v,Z-r*(1-f*f)*.39+.35*r*u,u*.26,v*.26+.28,1-.2*f)
+     })
+     if(prev)strip(prev,row,ink)
+     prev=row
+    }
+    X+=dx*1.82;Y+=dy*1.82;Z+=b*.045
+   }
+  }
+ }
  function grass(x,y,z,size){
   for(let i=0;i<18;i++)fronds.push({x:x+rand()*.5,y,z:z+rand()*.33,L:size*(.43+.7*rand()),bend:rand()*1.32-.66,phase:rand()*tau,ink:pick([0x20ac82,0x80bd52,0x2ea678,0x1a8671,0x91c563])})
  }
@@ -126,7 +160,7 @@ export function seabed(){
     for(let k=-1;k<=1;k++){
      const X=x+w*k*.54,Y=y-.38+rand()*.24,D=z-w*.37
      rock(X,Y-.58,D,w*.53,.74)
-     if(Z<30)(rand()<.53?plates:coral)(X,Y,D,.64+rand()*.71)
+     if(Z<30)(Z>16?pick([plates,coral]):pick([plates,coral,mushroom,halimeda]))(X,Y,D,.64+rand()*.71)
      if(Z<17&&rand()<.64)grass(X,Y-.36,D-.54,1.04+rand()*.85)
     }
     x+=w*1.39
@@ -141,7 +175,7 @@ export function seabed(){
   return 0xff000000|min(255,(ink>>16)*a+5*fog)|(min(255,((ink>>8)&255)*a+111*fog)<<8)|(min(255,(ink&255)*(a+.14*(1-fog))+143*fog)<<16)
  }
  function draw(t,energy,N){
-  sx=.55*sin(t*.61);sz=.24+.18*cos(t*.52);sy=Math.sqrt(1-sx*sx-sz*sz)
+  ;[sx,sy,sz]=direction(t)
   const px=sx/sy,pz=sz/sy
   pixels.fill(0)
   for(let j=0;j<depth.length;j++){
@@ -176,4 +210,9 @@ export function seabed(){
   return frame
  }
  return {build,draw}
+}
+
+export function direction(t){
+ const x=.31+.09*sin(.28*t)+.045*sin(.47*t),z=.27+.11*cos(.33*t)
+ return [x,Math.sqrt(1-x*x-z*z),z]
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const code=fs.readFileSync('game.js','utf8')
 const part=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)))
 const run=new Function('T','assert',`
-const {sin,cos,PI}=Math,sun=new T.Vector3()
+const {sin,cos,PI}=Math,sun=new T.Vector3(),waterTime={value:0}
 ${part('const scene=', 'const renderer=')}
 ${part('const group=', 'let count=')}
 ${part('let W\nfunction places','function layout')}
@@ -71,3 +71,24 @@ for(let i=0;i<lit.length;i+=4){
 assert(shifts>10000 && caustic>1000)
 assert(lit[(332*640+320)*4+3]===255)
 console.log({shifts,caustic})
+
+const checkTap=new Function('assert',`
+const {sin,cos,PI}=Math,innerWidth=1159,innerHeight=865
+let callback
+const window={addEventListener(_,fn){callback=fn}}
+const performance={now:()=>2000}
+${part('function places','function project')}
+${part("window.addEventListener('pointerdown'",'let previous=')}
+for(let countTest=1;countTest<=10;countTest++){
+ const schoolTest=places(innerWidth,innerHeight,148,655,countTest)
+ school=schoolTest;count=countTest
+ for(const f of school)f.root={position:{x:f.x,y:f.y},rotation:{y:0}}
+ for(const f of school){
+ callback({target:{closest:()=>false},clientX:innerWidth/2+f.x*86.5,clientY:innerHeight/2-f.y*86.5})
+ assert(f.boost>0&&f.burst===2000)
+ assert(Math.abs(f.range*Math.sin(f.phase+f.boost))>.25*f.size)
+ }
+}
+`.replace('const window=', 'let school,count;const window='))
+checkTap(assert)
+console.log('55 tap targets passed')
