@@ -7,7 +7,7 @@ export function seabed(){
  let width,height,lens,frame,pixels,seed=78
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  const pick=a=>a[floor(rand()*a.length)]
- let protectedArea,worldX,worldY,fog,sw,sh,depth,nx,ny,nz,color,top,fronds,mask,raw,scratch,shadowPhase
+ let bladeColor,bladeIndex,bladeCount,lastGrass,base,receivers,uv,gain,used,protectedArea,worldX,worldY,fog,sw,sh,depth,nx,ny,nz,color,top,fronds,mask,raw,scratch
  const M=1536,R=24
  function triangle(a,b,c,ink,blade=false){
   const u=b.x-a.x,v=b.y-a.y,r=c.x-a.x,l=c.y-a.y,det=u*l-v*r
@@ -23,7 +23,8 @@ export function seabed(){
    const k=(blade&&F<0?-1:1)/Math.sqrt(X*X+Y*Y+F*F+.000001)
    if(blade){
     const d=max(0,k*(sx*X+sy*Y+sz*F))
-    pixels[j]=pack(ink,.58+d*.69+.07*A,.03)
+    if(!bladeColor[j])bladeIndex[bladeCount++]=j
+    bladeColor[j]=pack(ink,.58+d*.69+.07*A,.03)
    }else{
     depth[j]=Z;nx[j]=X*k;ny[j]=Y*k;nz[j]=F*k;color[j]=ink
    }
@@ -52,68 +53,79 @@ export function seabed(){
    face(a[i],b[i],b[j],ink);face(a[i],a[j],b[j],ink)
   }
  }
- const rockGeo=[3,5,7].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
+ const rockGeo=[1,3,6].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
  function rock(x,y,z,w,h){
   const ink=pick([0x246076,0x3a747a,0x326383,0x427d82,0x315875])
   const geo=rockGeo[z>20?0:z>12?1:2],points=[]
   for(let i=0;i<geo.count;i++){
    const a=geo.getX(i),b=geo.getY(i),c=geo.getZ(i)
-   // Differentiate a gently displaced sphere for continuous normals across faces.
-   const u=a*5+x,v=b*5+z,q=7*c+3*b
-   const f=1+.109*sin(u)*cos(v)+.042*sin(q)
-   const A=.545*cos(u)*cos(v),B=-.545*sin(u)*sin(v)+.126*cos(q),C=.294*cos(q)
-   const k=f+a*A+b*B+c*C,I=(a*k-A)/w
-   points[i%3]=vertex(x+w*(a*f+.14*b*f),y+h*b*f,z+w*c*f*.84,I,(b*k-B-.14*w*I)/h,(C-c*k)/(w*.84))
+   // Intersect a rough ellipsoid with sloping planes to expose ledges.
+   const tilt=.26*sin(x+z),side=.32*cos(x*4)
+   const planes=[[a+tilt*b,.83,1,tilt,0],[-a+.24*c,.79,-1,0,.24],
+    [b+side*a+.18*c,.69,side,1,.18],[-c-.32*b,.84,0,-.32,-1],
+    [.67*a+.71*b-.42*c,.82,.67,.71,-.42]]
+   let f=1+.057*sin(6*a+x)*cos(7*b+z),I=a,J=b,K=c
+   for(const [dot,limit,U,V,Q] of planes)if(dot*f>limit){
+    f=limit/dot;I=U;J=V;K=Q
+   }
+   const p=new T.Vector3(x+w*f*(a+.14*b),y+h*b*f,z+w*c*f*.84)
+   points[i%3]={p,n:new T.Vector3(I/w,(J-.14*I)/h,K/(w*.84)).normalize()}
    if(i%3===2){
-    // Blend a broad facet normal into the continuous surface.
-    for(const key of ['i','j','k']){
-     const avg=(points[0][key]+points[1][key]+points[2][key])/3
-     for(const p of points)p[key]=.68*p[key]+.32*avg
-    }
-    face(points[0],points[1],points[2],ink)
+    const [P,Q,S]=points.map(v=>v.p)
+    const normal=Q.clone().sub(P).cross(S.clone().sub(P)).normalize()
+    face(...points.map(({p,n})=>{
+     n.lerp(normal,.68)
+     return vertex(p.x,p.y,p.z,n.x,n.y,-n.z)
+    }),ink)
    }
   }
  }
  function plates(x,y,z,size){
-  const ink=pick([0xe45c46,0xcb536a,0xdf9031,0x49ba98,0xb984ae])
-  for(let j=0;j<7;j++){
-   const angle=j*2.4,X=x+cos(angle)*.44*size,Y=y+j*.109*size,Z=z+sin(angle)*.43*size
-   const rad=size*(.38+.39*rand())*(1-j*.046)
+  const ink=pick([0xde684a,0xcc6b87,0xb7a443,0x49b798,0x956ca9])
+  const count=z>18?2:z>12?3:5,steps=z>18?14:z>12?26:54
+  // Nested, irregular upright laminae with fluted ivory margins.
+  for(let j=0;j<count;j++){
+   const phase=j*2.4+x,radius=size*(.88-.68*j/count)
    let prev
-   for(const [f,h,slope] of [[.02,-.34,0],[.53,-.1,.57],[1,.21,.62],[.96,.26,.36],[.8,.17,.39],[.38,.02,.25],[.001,0,0]]){
-    const row=Array.from({length:28},(_,i)=>{
-     const a=tau*i/28,r=rad*f*(1+.07*sin(a*6+angle)+.12*cos(3*a))
-     return vertex(X+r*cos(a),Y+h*rad+r*(.16*cos(a+angle)+.069*sin(5*a)),Z+r*sin(a),-cos(a)*slope,1,sin(a)*slope)
+   for(const f of [0,.32,.6,.83,.965,1]){
+    const row=Array.from({length:steps},(_,i)=>{
+     const a=tau*i/steps,fold=4*a+phase,lip=7*a-phase
+     const r=radius*(.09+.91*Math.sqrt(f))*(1+.22*sin(fold)+.09*sin(lip))
+     const rise=size*f*(.66+.48*j/count+.14*cos(fold)+.07*sin(lip)+.26*sin(a))
+     const angle=a+.23*f+.58*cos(fold)
+     return vertex(x+r*cos(a),y+rise-.09*size,z+r*sin(a),
+      -sin(f*1.4)*cos(angle),.95-.7*f,sin(f*1.4)*sin(angle))
     })
-    if(prev)strip(prev,row,f===.96?0xffdeb0:ink)
+    if(prev)strip(prev,row,f===1?0xffdf9c:ink)
     prev=row
    }
   }
  }
  function coral(x,y,z,size){
   const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
+  const sides=z>18?4:z>12?6:10
   function stem(x,y,z,dx,dy,dz,r,n){
    let prev
    for(const [t,k] of [[-.15,1],[.78,.84],[.97,.66],[1.09,.32],[1.11,.01]]){
-    const row=Array.from({length:10},(_,i)=>{
-     const a=tau*i/10
+    const row=Array.from({length:sides},(_,i)=>{
+     const a=tau*i/sides
      return vertex(x+dx*t+r*k*cos(a),y+dy*t,z+dz*t+r*k*sin(a),cos(a),t>=.97?1.35:-(dx*cos(a)+dz*sin(a))/dy,-sin(a))
     })
     if(prev)strip(prev,row,(!n&&t>=.97?0xffedb1:ink)|0x1000000)
     prev=row
    }
-   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.44+sign*dy*rand(),dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
+   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
   }
-  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.17,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,3)
+  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>18?1:z>12?2:3)
  }
  function mushroom(x,y,z,size){
   const ink=pick([0xfc8840,0xfa5269,0xe8ba52])
-  const rad=size*.65
+  const rad=size*.65,segments=z>12?44:112
   // Seat the underside below the sampled rock, with a raised, ribbed oral disc.
   let prev
   for(const [f,h] of [[.001,-.19],[.44,-.12],[.94,.16],[1,.23],[.94,.32],[.65,.49],[.32,.55],[.12,.51],[.001,.38]]){
-   const row=Array.from({length:112},(_,i)=>{
-    const a=tau*i/112,r=f*rad*(1+.023*cos(5*a)),ridge=i%2?.69:-.69
+   const row=Array.from({length:segments},(_,i)=>{
+    const a=tau*i/segments,r=f*rad*(1+.023*cos(5*a)),ridge=i%2?.69:-.69
     return vertex(x+r*cos(a),y+rad*(h+.045*(i%2)*f+.39*f*sin(a)),z+r*sin(a),
      cos(a)*f-sin(a)*ridge,.91,.39-sin(a)*f-cos(a)*ridge)
    })
@@ -131,8 +143,8 @@ export function seabed(){
     let prev
     // Cupped, scalloped segments with a rolled lip and a closed back.
     for(const [f,thick,side] of [[.001,-.24,1],[.49,-.19,1],[.9,-.14,1],[1,0,0],[.91,.14,-1],[.001,.19,-1]]){
-     const row=Array.from({length:24},(_,i)=>{
-      const t=tau*i/24,u=cos(t)*f*(.83+.22*sin(t))*(1+.065*cos(7*t)),v=sin(t)*f
+     const row=Array.from({length:z>12?12:24},(_,i)=>{
+      const t=tau*i/(z>12?12:24),u=cos(t)*f*(.83+.22*sin(t))*(1+.065*cos(7*t)),v=sin(t)*f
       const off=thick-.32*u*u+.13*u*v
       const U=u*cy+off*sy,H=.82*u+side*(-.64*u+.13*v),V=v*.72+.13*side*u
       const normalX=H*cy-side*sy
@@ -161,7 +173,7 @@ export function seabed(){
   sw=Math.ceil(width/2);sh=Math.ceil(height/2)
   mask=new Float32Array(sw*sh);raw=mask.slice();scratch=mask.slice();
   worldX=buf();worldY=buf();fog=buf();protectedArea=new Uint8Array(depth.length)
-  const sites=[],caps=[];shadowPhase=-1
+  const sites=[],caps=[],branches=[];
   top=new Float32Array(M*M).fill(-10)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
    const j=y*width+x,z=4.4*lens/(y-height*.41)
@@ -179,7 +191,9 @@ export function seabed(){
      rock(X,Y-.58,D,w*.53,.74)
      if(Z<30){
       const species=Z>16?pick([plates,coral]):pick([plates,coral,mushroom,halimeda])
-      sites.push({species,X,Y,D,size:.64+rand()*.71})
+      const site={species,X,Y,D,size:.64+rand()*.71}
+      if(species===coral)branches.push(site)
+      else if(k===0||Z===8&&k===-1)sites.push(site)
      }
      if(Z<17&&rand()<.64)grass(X,Y-.36,D-.54,1.04+rand()*.85)
     }
@@ -187,14 +201,25 @@ export function seabed(){
    }
   }
   for(let x=-width*4/lens;x<width*4/lens;x+=1.15)grass(x,-4.57,7.4,1.2+rand()*1.25)
+  for(const side of [-1,1])grass(side*.435*width*6.6/lens-.25,-4.42,6.6,2.1)
+  // Two focal colonies leave a quiet middle for counting.
+  for(const side of [-1,1]){
+   const target=side*width/lens*.315
+   const rank=s=>abs(s.X/s.D-target)+abs(s.D-12)*.018
+   const focal=branches.filter(s=>s.X*side>0&&abs(s.X/s.D)<width/lens*.46).sort((a,b)=>rank(a)-rank(b))[0]
+   if(focal)sites.push({...focal,size:1.36})
+  }
+  // Keep some segmented algae among the quieter rock ledges.
+  const ledge=branches.find(b=>b.D>13&&abs(b.X/b.D)<.16)
+  if(ledge)sites.push({...ledge,species:halimeda,size:.84})
   // Sample before drawing any coral so only rock surfaces can support discs.
-  for(const site of sites)if(site.species===mushroom){
+  for(const site of sites){
    const {X,D,size}=site
    site.Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
-   if(site.Y>-9)caps.push(site)
+   if(site.Y>-9&&site.species===mushroom)caps.push(site)
   }
   for(const {species,X,Y,D,size} of sites)if(Y>-9)species(X,Y,D,size)
-  fronds=fronds.filter(f=>!caps.some(c=>(f.x-c.X)**2+(f.z-c.D)**2<(.69*c.size+.26+f.L*abs(f.bend)*.5)**2))
+  fronds=fronds.filter((f,i)=>(f.z<8||i%(f.z>12?3:2)===0)&&!caps.some(c=>(f.x-c.X)**2+(f.z-c.D)**2<(.69*c.size+.26+f.L*abs(f.bend)*.5)**2))
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(!isFinite(z))continue
    worldX[j]=(j%width-width*.5)*z/lens;worldY[j]=(height*.41-floor(j/width))*z/lens
@@ -202,6 +227,9 @@ export function seabed(){
    protectedArea[j]=(color[j]>>>25)&1
   }
   fronds.sort((a,b)=>b.z-a.z)
+  bake(160)
+  lightAt(0)
+  top=nx=ny=nz=raw=scratch=mask=worldX=worldY=null
  }
  let sx,sy,sz
  function pack(ink,d,fog){
@@ -209,8 +237,8 @@ export function seabed(){
   return 0xff000000|min(255,(ink>>16)*a+5*fog)|(min(255,((ink>>8)&255)*a+111*fog)<<8)|(min(255,(ink&255)*(a+.14*(1-fog))+143*fog)<<16)
  }
  function shadows(px,pz){
-  // Interleave samples after initialization to bound the per-frame cost.
-  for(let cell=max(0,shadowPhase);cell<raw.length;cell+=shadowPhase<0?1:4){
+
+  for(let cell=0;cell<raw.length;cell++){
    const j=(cell%sw)*2+floor(cell/sw)*2*width
    const z=depth[j];if(z===Infinity)continue
    const X=worldX[j],Y=worldY[j]
@@ -237,10 +265,13 @@ export function seabed(){
    }
   }
  }
- function draw(t,energy,N){
-  ;[sx,sy,sz]=direction(t)
+ function bake(N){
+  ;[sx,sy,sz]=direction(0)
   const px=sx/sy,pz=sz/sy
-  shadows(px,pz);shadowPhase=(shadowPhase+1)%4
+  shadows(px,pz)
+  bladeColor=new Uint32Array(depth.length);bladeIndex=bladeColor.slice();bladeCount=0;lastGrass=-1
+  base=new Uint32Array(depth.length);used=0
+  receivers=new Uint32Array(depth.length);uv=new Uint32Array(depth.length);gain=new Float32Array(depth.length)
   pixels.fill(0)
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(z===Infinity)continue
@@ -250,20 +281,44 @@ export function seabed(){
     d*=1-.63*mask[(floor(j/width)>>1)*sw+((j%width)>>1)]
     if(ny[j]>.18&&d>.18){
      const u=floor((X-Y*px)*N/3.6+N*100)%N,v=floor((z+Y*pz)*N/3.6+N*10)%N
-     beam=min(.92,max(0,energy[v*N+u]-.69)*.31)*d*ny[j]
+     receivers[used]=j;uv[used]=v*N+u;gain[used++]=d*ny[j]*(color[j]&0x1000000?.28:1)
     }
    }
    const toon=color[j]&0x1000000
    const band=toon?.44+.42*min(1,max(0,(d-.22)*22))+.36*min(1,max(0,(d-.71)*21)):.39+.76*d
-   pixels[j]=pack(color[j]&0xffffff,band+beam*(toon?.28:1),fog[j])
+   base[j]=pack(color[j]&0xffffff,band,fog[j])
   }
+ }
+ function draw(t,energy=lightAt(t),N=160){
+  pixels.set(base)
+  for(let k=0;k<used;k++){
+   const intensity=energy[uv[k]]-.69
+   if(intensity<=0)continue
+   const j=receivers[k],rgb=base[j],ink=color[j]
+   const b=min(.92,intensity*.31)*gain[k]*(1-fog[j])
+   pixels[j]=0xff000000|min(255,(rgb&255)+b*((ink>>16)&255))|(min(255,((rgb>>8)&255)+b*((ink>>8)&255))<<8)|(min(255,((rgb>>16)&255)+b*(ink&255))<<16)
+  }
+  // Limit the slowly swaying grass to 12 updates/sec. Composite only occupied pixels.
+  if(t-lastGrass>=1/12||t<lastGrass){
+   lastGrass=t
+   for(let k=0;k<bladeCount;k++)bladeColor[bladeIndex[k]]=0
+   bladeCount=0
+   grassPass(t)
+  }
+  for(let k=0;k<bladeCount;k++){
+   const j=bladeIndex[k];pixels[j]=bladeColor[j]
+  }
+  return frame
+ }
+ function grassPass(t){
   for(const {x,y,z,L,bend,phase,ink} of fronds){
    if(abs(x)>width*z/(2*lens)+L||y+L<-.59*height*z/lens)continue
    let prev
-   for(let i=0;i<=6;i++){
-    const f=i/6,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.047*f*sin(t*.56+phase*.3+f*2)
+   const steps=z<8?10:z>12?3:5
+   for(let i=0;i<=steps;i++){
+    const f=i/steps,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.047*f*sin(t*.56+phase*.3+f*2)
     const X=x+L*f*b,Y=y+L*f*(1-.47*b*b),Z=z+.23*L*f*cos(phase)
-    const w=.034*L*(1-.52*f)*(i===6?.27:1)
+    const w=.034*L*(1-.52*f)*(i===steps?.27:1)
     const row=[-1,0,1].map(q=>vertex(X+q*w*cos(a),Y-b*q*w,Z+q*w*sin(a)+q*q*w*.32,sin(a)+q*.49,.31-b*sin(a),cos(a)-q*.48))
     if(prev)for(let k=0;k<2;k++){
      triangle(prev[k],row[k],row[k+1],ink,true);triangle(prev[k],row[k+1],prev[k+1],ink,true)
@@ -271,12 +326,46 @@ export function seabed(){
     prev=row
    }
   }
-  return frame
  }
  return {build,draw}
 }
 
-export function direction(t){
- const x=.31+.09*sin(.28*t)+.045*sin(.47*t),z=.27+.11*cos(.33*t)
+export function direction(){
+ const x=.36,z=.31
  return [x,Math.sqrt(1-x*x-z*z),z]
+}
+
+// Accumulate a grid of refracted rays displaced by the slopes of travelling waves.
+// Folds concentrate energy in narrow, moving ribbons.
+
+const N=160,energy=new Float32Array(N*N)
+let loop
+function caustics(t){
+ energy.fill(0)
+ const wave=Array.from({length:5},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*2*PI/N+t*[1,-2,2,-3,3][j])))
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+ const a=wave[0][(3*x+y)%N],b=wave[1][(4*y+N-x)%N],d=wave[2][(3*x+N*3-3*y)%N],e=wave[3][(x+2*y)%N],f=wave[4][(5*x+4*y)%N]
+ const X=x+N+8*a-2*b+4*d+3*e+1.5*f,Y=y+N+2*a+7*b-4*d+6*e+1.2*f
+ const i=X|0,j=Y|0,u=X-i,v=Y-j
+ for(let k=0;k<2;k++){
+ const row=((j+k)%N)*N,p=k?v:1-v
+ energy[row+i%N]+=p*(1-u);energy[row+(i+1)%N]+=p*u
+ }
+ }
+}
+
+// Bake periodic refraction fields once per session. Interpolate for smooth playback.
+function lightAt(t){
+ const frames=160
+ if(!loop){
+  loop=new Uint8Array(frames*N*N)
+  for(let f=0;f<frames;f++){
+   caustics(tau*f/frames)
+   for(let j=0;j<energy.length;j++)loop[f*energy.length+j]=min(255,Math.round(energy[j]*64))
+  }
+ }
+ const time=t*10,index=floor(time),blend=time-index
+ const a=index%frames*energy.length,b=(index+1)%frames*energy.length
+ for(let j=0;j<energy.length;j++)energy[j]=(loop[a+j]*(1-blend)+loop[b+j]*blend)/64
+ return energy
 }

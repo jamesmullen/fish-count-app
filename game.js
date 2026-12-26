@@ -26,7 +26,7 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=6')
+  worker=new Worker('current.js?v=7')
   worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);busy=false}
   worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},8000)
  }catch{worker=null}
@@ -35,23 +35,17 @@ function habitat(){
  bg.width=innerWidth;bg.height=innerHeight;dirty=true
  if(!worker)reef.build(bg.width,bg.height)
 }
-// Accumulate a grid of refracted rays displaced by the slopes of travelling waves.
-// Folds concentrate energy in narrow, moving ribbons.
-const N=160,energy=new Float32Array(N*N)
-let last=-1
-function caustics(t){
- if(t-last<.05)return
- last=t;energy.fill(0)
- const wave=Array.from({length:6},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*2*PI/N+t*(j%2?-.8:.63)*(1+j*.15))))
- for(let y=0;y<N;y++)for(let x=0;x<N;x++){
- const a=wave[0][(3*x+y)%N],b=wave[1][(4*y+N-x)%N],d=wave[2][(3*x+N*3-3*y)%N],e=wave[3][(x+2*y)%N],f=wave[4][(5*x+4*y)%N]
- const X=x+N+8*a-2*b+4*d+3*e+1.5*f,Y=y+N+2*a+7*b-4*d+6*e+1.2*f
- const i=X|0,j=Y|0,u=X-i,v=Y-j
- for(let k=0;k<2;k++){
- const row=((j+k)%N)*N,p=k?v:1-v
- energy[row+i%N]+=p*(1-u);energy[row+(i+1)%N]+=p*u
+// Cache a procedural scattering profile, with a wider penumbra at depth.
+const shaft=surface()
+shaft.width=144;shaft.height=384
+{
+ const c=shaft.getContext('2d'),f=c.createImageData(144,384)
+ for(let y=0;y<384;y++)for(let x=0;x<144;x++){
+  const d=y/383,u=(x-72)/(26+44*d),j=4*(y*144+x)
+  f.data[j]=225-70*d;f.data[j+1]=255;f.data[j+2]=226+25*d
+  f.data[j+3]=255*(1-d)**1.55*(.64*Math.exp(-13*u*u)+.36*Math.exp(-3.8*u*u))
  }
- }
+ c.putImageData(f,0,0)
 }
 let litAt=-1
 function backdrop(t){
@@ -59,28 +53,31 @@ function backdrop(t){
  const sky=c.createLinearGradient(0,0,0,h)
  ;['#7befda','#089fa5','#03628a','#023951','#061e34'].forEach((color,i)=>sky.addColorStop(i*.25,color))
  c.fillStyle=sky;c.fillRect(0,0,w,h)
- caustics(t)
  if(worker){
   if(!busy&&t-litAt>.033){
    busy=true;litAt=t
-   worker.postMessage({width:dirty?w:0,height:h,t,energy,N})
+   worker.postMessage({width:dirty?w:0,height:h,t})
    dirty=false
   }
   if(ready)c.drawImage(buffer,0,0,w,h)
  }else{
-  if(t-litAt>.06){present(reef.draw(t,energy,N));litAt=t}
+  if(t-litAt>.06){present(reef.draw(t));litAt=t}
   c.drawImage(buffer,0,0,w,h)
  }
- const ray=c.createLinearGradient(0,0,0,h*.88)
- ray.addColorStop(0,'#fffbd719');ray.addColorStop(1,'#abffe900')
- c.fillStyle=ray
- for(let i=0;i<15;i++){
- const x=w*(.45+.6*cos(i*4.8))+.003*h*sin((.13+i*.009)*t+i),r=h*(.006+.095*(.5+.5*cos(i*37))**4)
- const lean=h*(.221+.012*cos(i)+.004*sin(i*8+t*(.19+i*.012)))
- c.globalAlpha=.64+.29*sin(i*4+t*(.27+i*.013))
- c.beginPath();c.moveTo(x,0);c.lineTo(x+r,0);c.lineTo(x+1.5*r-lean,h*.88);c.lineTo(x-lean,h*.88);c.fill()
+ c.save()
+ c.globalCompositeOperation='screen'
+ for(let i=0;i<12;i++){
+  const cluster=Math.floor(i/4),phase=i*2.399
+  const drift=Math.min(5,h*.005)*sin(t*(.17+.012*i)+phase)
+  const x=w*(.21+.38*cluster)+h*.106*sin(phase*3)+drift
+  const length=h*(.81+.16*cos(phase))
+  const radius=h*[.28,.074,.035,.14][i%4]*(1+.08*sin(.24*t+phase))
+  const tilt=-.27+.096*(x/w-.5)+.005*sin(.21*t+phase)
+  c.setTransform(1,0,tilt,1,x,0)
+  c.globalAlpha=(.135+.034*sin(t*(.22+i*.009)+phase)+.015*cos(.49*t+2*phase))
+  c.drawImage(shaft,-radius,0,2*radius,length)
  }
- c.globalAlpha=1
+ c.restore()
  for(let i=0;i<100;i++){
  const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(.019+i%5*.009))%1)
  if(i%5){c.fillStyle='#ceffff65';c.fillRect(x,y,1.45,1.45);continue}
