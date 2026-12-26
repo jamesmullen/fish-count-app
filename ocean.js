@@ -112,40 +112,24 @@ export function seabed(){
  function coral(x,y,z,size){
   const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
   const sides=z>16?4:z>10?7:12
-  function stem(x,y,z,dx,dy,dz,r,n){
+  function stem(x,y,z,dx,dy,dz,r,n,joint){
    const axis=new T.Vector3(dx,dy,dz).normalize()
    const U=new T.Vector3(axis.y,-axis.x,0).normalize(),V=U.clone().cross(axis)
-   const rings=z>16?[[-.15,1],[.83,.73],[1,.49],[1.1,.01]]:[[-.17,1.13],[.27,.98],[.52,.91],[.77,.82],[.94,.69],[1,.55],[1.075,.32],[1.1,.01]]
-   let prev
+   const rings=z>16?[[ -.15,1],[.38,.9],[.83,.73],[1,.49],[1.1,.01]]:[[-.17,1.13],[.27,.98],[.52,.91],[.77,.82],[.94,.69],[1,.55],[1.075,.32],[1.1,.01]]
+   // Both daughters start on the parent ring, with shared positions and normals.
+   let prev=joint
    for(const [t,k] of rings){
+    if((joint&&t<0)||(n&&t>1))continue
     const row=Array.from({length:sides},(_,i)=>{
      const a=tau*i/sides,side=U.clone().multiplyScalar(cos(a)).addScaledVector(V,sin(a))
-     const offset=side.clone().multiplyScalar(r*k*(1+.08*cos(5*a+8*t)))
-     const normal=side.addScaledVector(axis,t>.94?1.6:.17)
+     const offset=side.clone().multiplyScalar(r*(n?.99-.21*t:k))
+     const normal=side.addScaledVector(axis,!n&&t>.94?1.6:.17)
      return vertex(x+dx*t+offset.x+.22*r*sin(t*PI),y+dy*t+offset.y,z+dz*t+offset.z,normal.x,normal.y,-normal.z)
     })
     if(prev)strip(prev,row,(!n&&t>=1?0xffe5be:ink)|0x1000000)
     prev=row
    }
-   // Short radial corallites along the branch, culled on distant colonies.
-   if(z<15&&n>0)for(let i=0;i<5;i++){
-    const angle=i*2.4+x,t=.2+i*.135
-    const dir=U.clone().multiplyScalar(cos(angle)).addScaledVector(V,sin(angle))
-    const P=new T.Vector3(x+dx*t,y+dy*t,z+dz*t).addScaledVector(dir,.75*r)
-    const B=dir.clone().cross(axis)
-    let last
-    for(const [h,w] of [[0,.31],[.47,.23],[.56,.01]]){
-     const row=Array.from({length:6},(_,k)=>{
-      const v=B.clone().multiplyScalar(cos(k*tau/6)).addScaledVector(axis,sin(k*tau/6))
-      const p=P.clone().addScaledVector(dir,r*h).addScaledVector(axis,r*h*.66).addScaledVector(v,r*w)
-      v.addScaledVector(dir,h*2)
-      return vertex(p.x,p.y,p.z,v.x,v.y,-v.z)
-     })
-     if(last)strip(last,row,(h>.5?0xffc889:ink)|0x1000000)
-     last=row
-    }
-   }
-   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
+   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1,prev)
   }
   for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>16?1:z>10?2:3)
  }
@@ -235,10 +219,10 @@ export function seabed(){
   for(const side of [-1,1])grass(side*.435*width*6.6/lens-.25,-4.42,6.6,2.1)
   // Two focal colonies leave a quiet middle for counting.
   for(const side of [-1,1]){
-   const target=side*width/lens*.315
-   const rank=s=>abs(s.X/s.D-target)+abs(s.D-12)*.018
+   const target=side*width/lens*(side<0?.13:.39)
+   const rank=s=>abs(s.X/s.D-target)+abs(s.D-(side<0?11:16))*.033
    const focal=branches.filter(s=>s.X*side>0&&abs(s.X/s.D)<width/lens*.46).sort((a,b)=>rank(a)-rank(b))[0]
-   if(focal)sites.push({...focal,size:1.69})
+   if(focal)sites.push({...focal,size:side<0?1.53:1.07})
   }
   // Keep some segmented algae among the quieter rock ledges.
   const ledge=branches.find(b=>b.D>13&&abs(b.X/b.D)<.16)
@@ -260,7 +244,7 @@ export function seabed(){
   }
   for(const {species,X,Y,D,size} of sites)if(Y>-9){
    const hero=species===plates&&D<13&&abs(X/D)>.19*width/lens
-   species(X,Y,D,hero?size*1.46:size)
+   species(X,Y,D,hero?size*(X<0?1.41:.69):size)
   }
   // Place tufts on the visible sand plane only. Reproject each root
   // and reject it if a rock, coral or the edge of the viewport covers it.
@@ -351,16 +335,7 @@ export function seabed(){
     }
    }
    let band=shadeBand(d)
-   if(color[j]&0x7000000){
-    // World-space pore clusters and fine grain are baked once, without image maps.
-    const u=(X+.43*z)*14,v=(Y-.61*z)*14
-    const a=u+.17*sin(v*3)+.43*floor(v),b=v+.13*cos(u*4)
-    const radius=Math.hypot(a-floor(a)-.5,b-floor(b)-.5)
-    const pores=.063*Math.exp(-390*(radius-.24)**2)-.078*Math.exp(-50*radius*radius)
-    const grain=.027*sin(u*13+sin(v*8))*cos(v*11)+.026*sin(u*1.6+v)
-    band+=(pores+grain)*min(1,10/z)
-    if(color[j]&0x4000000)band=.85+.14*band
-   }
+   if(color[j]&0x4000000)band=.85+.14*band
    base[j]=pack(color[j]&0xffffff,band,fog[j])
   }
  }
