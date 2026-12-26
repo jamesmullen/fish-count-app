@@ -1,0 +1,27 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Reef Count</title>
+<style>
+@font-face{font-family:reef;src:url(fredoka-600.ttf)}
+*{box-sizing:border-box;touch-action:manipulation}
+body{margin:0;background:#037db1;color:white;font:22px reef,sans-serif;overflow:hidden;user-select:none}
+canvas{position:fixed;inset:0;z-index:-1}
+header,footer,.tools,#pad{display:flex;align-items:center;justify-content:center;gap:clamp(5px,1vw,15px)}
+header{margin:3vh 3vw;justify-content:space-between}
+button,.score{border:none;font:inherit;cursor:pointer;border-radius:50px;color:white;background:#073e69cc;display:flex;justify-content:center;align-items:center;height:clamp(40px,7vh,56px);min-width:clamp(40px,7vh,56px);box-shadow:0 3px #002f5666}
+.score{gap:9px;padding:0 18px;cursor:auto}
+svg{width:24px;fill:currentColor}
+h1{font:inherit;font-size:clamp(26px,4vw,56px);margin:0;text-shadow:0 3px #076093,0 4px 14px #006697;text-align:center}
+footer{position:fixed;bottom:5vh;width:100%}
+#pad{display:grid;grid-template-columns:repeat(10,1fr)}
+#pad button,#next{background:#fffdeb;color:#084d76;font-size:clamp(23px,min(4vw,6vh),48px);height:min(8.3vw,13vh,88px);width:min(8.3vw,13vh,88px);min-width:0;box-shadow:0 5px #94e4e7,0 9px #01395b77;border-radius:32%;transition:.15s}
+button:hover{transform:translateY(-4px)}button:active{transform:translateY(3px)}
+#pad button:disabled{opacity:.48;transform:scale(.9)}
+#next{width:auto;padding:0 30px;background:#ffdd57;border-radius:60px;box-shadow:0 5px #f39839;animation:pop .35s}
+@keyframes pop{from{transform:scale(.6)}}
+[hidden]{display:none!important}
+@media(max-aspect-ratio:1/1){header{flex-wrap:wrap}h1{order:3;width:100%;font-size:7vw}#pad{grid-template-columns:repeat(5,1fr);gap:13px 2vw}#pad button,#next{height:min(15vw,9vh);font-size:7vw}#pad button{width:15vw}}
+</style>
+<header><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span></div>
+<h1 aria-live=polite>How many clownfish?</h1>
+<div class=tools><button id=reset aria-label="Restart game">↻</button><button id=sound aria-label="Toggle sound" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
+<footer><div id=pad></div><button id=next hidden>Next →</button></footer>
+<script src=game.js defer></script></html>
