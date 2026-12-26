@@ -24,7 +24,7 @@ export function seabed(){
    if(blade){
     const d=max(0,k*(sx*X+sy*Y+sz*F))
     if(!bladeColor[j])bladeIndex[bladeCount++]=j
-    bladeColor[j]=pack(ink,shadeBand(d),.03)
+    bladeColor[j]=pack(ink,shadeBand(d)*1.13,.03)
    }else{
     depth[j]=Z;nx[j]=X*k;ny[j]=Y*k;nz[j]=F*k;color[j]=ink
    }
@@ -55,33 +55,33 @@ export function seabed(){
  }
  const rockGeo=[1,3,6].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
  function rock(x,y,z,w,h){
-  const ink=pick([0x246076,0x3a747a,0x326383,0x427d82,0x315875])
+  const ink=pick([0x245779,0x285a79,0x284e72,0x2e6887,0x2a5575])
   const geo=rockGeo[z>20?0:z>12?1:2],points=[]
   for(let i=0;i<geo.count;i++){
    const a=geo.getX(i),b=geo.getY(i),c=geo.getZ(i)
    // Intersect a rough ellipsoid with sloping planes to expose ledges.
-   const tilt=.26*sin(x+z),side=.32*cos(x*4)
+   const tilt=.26*sin(x+z),side=.135*cos(x*4)
    const planes=[[a+tilt*b,.83,1,tilt,0],[-a+.24*c,.79,-1,0,.24],
-    [b+side*a+.18*c,.69,side,1,.18],[-c-.32*b,.84,0,-.32,-1],
+    [b+side*a+.105*c,.69,side,1,.105],[-c-.32*b,.84,0,-.32,-1],
     [.67*a+.71*b-.42*c,.82,.67,.71,-.42]]
    let f=1+.057*sin(6*a+x)*cos(7*b+z),I=a,J=b,K=c
    for(const [dot,limit,U,V,Q] of planes)if(dot*f>limit){
     f=limit/dot;I=U;J=V;K=Q
    }
-   const p=new T.Vector3(x+w*f*(a+.14*b),y+h*b*f,z+w*c*f*.84)
-   points[i%3]={p,n:new T.Vector3(I/w,(J-.14*I)/h,K/(w*.84)).normalize()}
+   const p=new T.Vector3(x+w*f*(a+.14*b),y+h*b*f,z+w*c*f*.63)
+   points[i%3]={p,n:new T.Vector3(I/w,(J-.14*I)/h,K/(w*.63)).normalize()}
    if(i%3===2){
     const [P,Q,S]=points.map(v=>v.p)
     const normal=Q.clone().sub(P).cross(S.clone().sub(P)).normalize()
     face(...points.map(({p,n})=>{
-     n.lerp(normal,.68)
+     n.lerp(normal,.49)
      return vertex(p.x,p.y,p.z,n.x,n.y,-n.z)
     }),ink)
    }
   }
  }
  function plates(x,y,z,size){
-  const ink=pick([0xde684a,0xcc6b87,0xb7a443,0x49b798,0x956ca9])
+  const ink=0xd56587
   const count=z>18?2:z>12?4:6,steps=z>18?20:z>12?44:96
   for(let j=0;j<count;j++){
    const phase=j*2.4+x,radius=size*(.91-.72*j/count)
@@ -110,7 +110,7 @@ export function seabed(){
   }
  }
  function coral(x,y,z,size){
-  const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
+  const ink=width<height?0xff923c:x< -width*z/lens*.32?0xfa5681:x>0?0xee4775:0xf78f50
   const sides=z>16?4:z>10?7:12
   function stem(x,y,z,dx,dy,dz,r,n,joint){
    const axis=new T.Vector3(dx,dy,dz).normalize()
@@ -126,12 +126,12 @@ export function seabed(){
      const normal=side.addScaledVector(axis,!n&&t>.94?1.6:.17)
      return vertex(x+dx*t+offset.x+.22*r*sin(t*PI),y+dy*t+offset.y,z+dz*t+offset.z,normal.x,normal.y,-normal.z)
     })
-    if(prev)strip(prev,row,(!n&&t>=1?0xffe5be:ink)|0x1000000)
+    if(prev)strip(prev,row,(!n&&t>=1?0xffe5be:ink)|0x3000000)
     prev=row
    }
-   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1,prev)
+   if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*(.19+rand()*.62),dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1,prev)
   }
-  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>16?1:z>10?2:3)
+  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.151,size*(.38+.18*rand()),size*(rand()-.5)*.52,.094*size,z>18?1:2)
  }
  // Rings in local radius/height coordinates. Tilt the crowns toward the viewer.
  function colony(x,y,z,size,kind){
@@ -170,22 +170,22 @@ export function seabed(){
    for(let i=0;i<10;i++){
     const a=i*2.4,d=Math.sqrt(i/10)
     grow(.65*d*cos(a),.77*d*sin(a),1.1-.34*d+.16*sin(a),.29*d*cos(a),.48,
-     [[.13,-.48],[.115,.46,0x256681],[.27,.65,0x199d91],[.33,.82,0x28d4ac],[.29,.94,0x71f6c3],[.18,.96,0xbbffbd],[.108,.87,0x3dd7ab],[.001,.84,0x136f72]])
+     [[.13,-.48],[.115,.46,0x256681],[.27,.65,0x199d91],[.33,.82,0x31b599],[.29,.94,0x65dcb9],[.18,.96,0x9ef7d5],[.108,.87,0x3dd7ab],[.001,.84,0x136f72]])
    }
   }
  }
  function mushroom(x,y,z,size){
-  const ink=pick([0xfc8840,0xfa5269,0xe8ba52])
-  const rad=size*.65,segments=z>12?44:112
+  const ink=0xf18a44
+  const rad=size*.69,segments=z>17?60:128
   // Seat the underside below the sampled rock, with a raised, ribbed oral disc.
   let prev
-  for(const [f,h] of [[.001,-.19],[.65,-.14],[.96,-.04],[1,.08],[.98,.28],[.92,.46],[.81,.64],[.65,.8],[.45,.91],[.26,.97],[.12,.94],[.001,.82]]){
+  for(const [f,h] of [[.001,-.19],[.68,-.19],[.94,-.02],[.993,.115],[1,.202],[.98,.295],[.92,.46],[.81,.64],[.65,.8],[.45,.91],[.26,.97],[.12,.94],[.001,.82]]){
    const row=Array.from({length:segments},(_,i)=>{
-    const a=tau*i/segments,r=f*rad*(1+.023*cos(5*a)),ridge=(i%2?.31:-.31)*f
-    return vertex(x+r*cos(a),y+rad*(h+.022*(i%2)*f+.09*f*sin(a)),z+r*sin(a),
+    const a=tau*i/segments,r=f*rad*(1+.023*cos(5*a)),ridge=(i%2?.23:-.23)*f
+    return vertex(x+r*cos(a),y+rad*(h+.055+.023*(i%2)*f+.095*f*sin(a)),z+r*sin(a),
      cos(a)*f-sin(a)*ridge,max(.08,h),.09-sin(a)*f-cos(a)*ridge)
    })
-   if(prev)strip(prev,row,(f<.01?0x802936:h===.08?0xffdf9a:ink)|0x2000000)
+   if(prev)strip(prev,row,(f<.01?0x802936:h===.202?0xffdf9a:ink)|0x12000000)
    prev=row
   }
  }
@@ -193,7 +193,7 @@ export function seabed(){
   for(let b=-2;b<=2;b++){
    let X=x,Y=y,Z=z
    for(let j=0;j<4;j++){
-    const a=b*.34+.22*sin(j*3+b),r=size*(.145+.06*rand()),dx=sin(a)*r,dy=cos(a)*r
+    const a=b*.29+.21*sin(j*3+b),r=size*(.145+.06*rand()),dx=sin(a)*r,dy=cos(a)*r
     const ink=pick([0x83bd39,0x71c341,0xb2d945,0x419238])
     const yaw=.86*sin(b*4+j*2.4+x),cy=cos(yaw),sy=sin(yaw)
     let prev
@@ -207,7 +207,7 @@ export function seabed(){
       return vertex(X+dx+dy*U+dx*v,Y+dy-dx*U+dy*v,Z+r*(off*cy-u*sy),
        (dy*normalX+dx*V)/r,(dy*V-dx*normalX)/r,side*cy+H*sy)
      })
-     if(prev)strip(prev,row,side===0?0xb0d952:ink)
+     if(prev)strip(prev,row,(side===0?0xb0d952:ink)|0x2000000)
      prev=row
     }
     X+=dx*1.82;Y+=dy*1.82;Z+=b*.045
@@ -219,7 +219,7 @@ export function seabed(){
  }
  function build(w,h){
   seed=831;fronds=[]
-  const scale=min(1,1280/w,960/h)
+  const scale=w<h?min(1.38,800/w,1200/h):min(1,1280/w,960/h)
   width=Math.round(w*scale);height=Math.round(h*scale)
   lens=height*1.06
   // Resolution is independent of the CSS viewport.
@@ -233,60 +233,53 @@ export function seabed(){
   top=new Float32Array(M*M).fill(-10)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
    const j=y*width+x,z=4.4*lens/(y-height*.41)
-   if(z>0&&z<45){depth[j]=z;ny[j]=1;color[j]=0xb5d6b5}
+   if(z>0&&z<45){depth[j]=z;ny[j]=1;color[j]=0xbadfd2}
   }
   const phone=width<height
-  for(const Z of (phone?[36,28]:[36,24,16,11,8])){
-   const span=width*Z/lens*.5
-   for(let x=-span-1;x<span+2;){
-    let z=Z+rand()*1.5,w=(.95+rand())*Z**.28
-    const rise=.45+.45*sin(x*.59+Z)+.27*cos(x*1.24)
-    const y=-4.4+(Z>20?1.9+rise*3.2:Z===16?1+rise*2:Z===11?.56+rise*1.36:.35+rise*.8)
-    rock(x,y-2.4,z,w,2.4)
-    for(let k=-1;k<=1;k++){
-     const X=x+w*k*.54,Y=y-.38+rand()*.24,D=z-w*.37
-     rock(X,Y-.58,D,w*.53,.74)
-     if(Z<30){
-      // Preserve the seeded terrain sequence when changing the planting plan.
-      rand();rand()
-     }
-     if(Z<17&&rand()<.64)grass(X,Y-.36,D-.54,1.04+rand()*.85)
-    }
-    x+=w*1.39
-   }
+  // Coordinates are projected shelf centres, depth, screen half-width and height.
+  // Keep the far ridge behind the swimming area and the central sand uninterrupted.
+  const ledges=phone?[
+   [.10,.44,31,.32,3],[.88,.49,32,.37,2.7],[.44,.51,27,.24,2],
+   [.22,.53,22,.24,1.7],[.77,.55,23,.31,1.8],[.02,.50,18,.23,2],
+   [.08,.54,15,.22,1.5],[.275,.575,14,.17,1.12],[.06,.602,13,.21,1.2],
+   [.13,.648,12.4,.20,1.12],[.239,.682,12.1,.126,.78],[.025,.70,11.7,.151,.68],
+   [.89,.60,17,.25,1.6],[.77,.634,15,.20,1.4],[.96,.649,14,.20,1],
+   [.742,.68,13,.16,.87],[.92,.69,12.6,.215,1],[.685,.704,12,.082,.61],
+   [.957,.742,11,.19,.71],[.04,.786,10.5,.181,.75],[.18,.804,10,.112,.61],
+   [.11,.835,9.4,.32,.74],[.86,.818,9.6,.30,.97],[.57,.864,9,.30,.72]
+  ]:[
+   [.10,.26,32,.22,6],[.28,.42,30,.18,3.9],[.46,.54,32,.12,2.6],
+   [.96,.41,29,.26,4],[.72,.50,27,.16,3],[.58,.56,25,.13,2.5],
+   [.12,.46,23,.24,3.6],[.90,.56,22,.25,2.7],[.36,.58,22,.14,2.4],
+   [.46,.63,19,.105,1.7],[.63,.62,19,.108,1.8],
+   [.01,.32,15,.165,4.3],[.12,.40,14,.14,3.35],[.21,.48,13.2,.109,2.8],
+   [.054,.50,13,.17,2.2],[.144,.558,12,.154,2.05],[.318,.607,12.3,.118,1.86],
+   [.092,.667,10.9,.165,1.53],[.215,.71,10.7,.128,1.1],[.035,.759,9.95,.13,1.05],
+   [.80,.623,14,.146,1.5],[.93,.637,13.2,.135,1.48],[.675,.696,12.6,.124,1.22],
+   [.858,.74,11.75,.168,1.06],[.985,.76,11,.10,.9],[.615,.77,11,.068,.82],
+   [.95,.869,9,.102,.6],[.20,.969,7.3,.15,.7],[.02,.95,7.8,.127,.6]
+  ]
+  for(const [u,v,d,w,h] of ledges){
+   const X=(u-.5)*width*d/lens,Y=(.41-v)*height*d/lens
+   const radius=min(w*width*d/lens,d*.27)
+   // Stack smaller foundation rocks under high ledges instead of stretching their faces.
+   if(Y>-3.6)rock(X-.08,Y-h*.54-2.3,d+.25,radius*1.08,2.8)
+   rock(X,Y-h*.7,d,radius,h)
   }
-  for(let x=-width*4/lens;x<width*4/lens;x+=1.15)grass(x,-4.57,7.4,1.2+rand()*1.25)
-  for(const side of [-1,1])grass(side*.435*width*6.6/lens-.25,-4.42,6.6,2.1)
-  // Stagger the ledges in depth, reserving a winding sand channel.
-  if(phone){
-   for(const [u,v,d,w,h] of [
-    [.02,.485,21,.32,2],[.91,.52,23,.29,2],[.16,.56,16,.31,1.8],
-    [.09,.55,14,.24,1.8],[.325,.575,13,.172,1.5],[.055,.659,12,.226,1.5],
-    [.80,.61,17,.27,1.8],[.98,.64,14,.27,1.6],[.77,.68,12,.25,1.3],
-    [.62,.70,12,.13,.95],[.96,.73,11,.22,1],[.065,.73,11,.226,1],
-    [.09,.812,9.4,.31,1],[.83,.834,9.6,.36,1]]){
-    const X=(u-.5)*width*d/lens,Y=(.41-v)*height*d/lens
-    rock(X,Y-h*.7,d,w*width*d/lens,h)
-   }
-  }
+  grass(0,-4.57,7.4,1.7)
   // Snap each colony to a visible, upward-facing rock shelf before planting.
   const colonyScale=min(1,width/height*.92)
-  function plant(species,u,v,r,parent){
+  function plant(species,u,v,r){
    let best,score=Infinity
    const radius=r*height*colonyScale
-   if(parent){
-    u=(parent.x+u*parent.radius)/width
-    v=(parent.y+v*parent.radius)/height
-   }
-   for(let y=floor(.39*height);y<height*.84;y+=3)for(let x=3;x<width-3;x+=3){
+   for(let y=floor(.25*height);y<height*.84;y+=3)for(let x=3;x<width-3;x+=3){
     const j=y*width+x,D=depth[j]
-    if(D>28||ny[j]<.44||color[j]===0xb5d6b5)continue
-    const cost=(x-u*width)**2+(y-v*height)**2
-    if(parent&&(abs(y-parent.y)>parent.radius*.88||abs(D-parent.D)>2.3||cost>parent.radius**2))continue
-    if(cost>=score||x<radius||width-x<radius)continue
+    if(D>28||ny[j]<.44||color[j]===0xbadfd2)continue
+    const cost=(x-u*width)**2+(y-v*height)**2+max(0,D-16)**2*height*.42
+    if(cost>=score||x<radius*.52||width-x<radius*.52)continue
     const X=(x-width*.5)*D/lens,Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
     if(abs(height*.41-Y*lens/D-y)>5)continue
-    if(sites.some(s=>Math.hypot(s.x-x,s.y-y)<(radius+s.radius)*(s===parent?.49:.63)))continue
+    if(sites.some(s=>Math.hypot(s.x-x,s.y-y)<(radius+s.radius)*.49))continue
     score=cost
     best={species,X,Y,D,size:radius*D/lens,x,y,radius}
    }
@@ -299,89 +292,71 @@ export function seabed(){
   // Large mixed outcrops with smaller colonies growing around their bases.
   let algae
   if(phone){
-   plant(coral,.225,.54,.157)
-   plant(finger,.086,.55,.106)
-   plant(plates,.126,.654,.12)
-   plant(table,.34,.58,.122)
-   algae=plant(halimeda,.705,.63,.119)
-   plant(trumpet,.88,.645,.118)
-   plant(mushroom,.85,.674,.133)
-   plant(mushroom,.674,.69,.093)
-   plant(halimeda,.627,.641,.057)
+   plant(coral,.213,.539,.162)
+   plant(finger,.085,.551,.117)
+   plant(plates,.129,.638,.126)
+   plant(table,.322,.583,.134)
+   algae=plant(halimeda,.705,.626,.142)
+   plant(trumpet,.88,.642,.13)
+   plant(mushroom,.862,.666,.137)
+   plant(mushroom,.681,.681,.077)
+   plant(halimeda,.617,.641,.061)
   }else{
-  const stag=plant(coral,.25,.65,.158)
-  algae=plant(halimeda,.69,.71,.112)
-  const dome=plant(mushroom,.81,.765,.114)
-  const cabbage=plant(plates,.145,.72,.112)
-  const shelf=plant(table,.355,.655,.116)
-  const far=plant(coral,.81,.56,.102)
-  plant(finger,.15,.60,.091)
-  plant(trumpet,.885,.73,.083)
-  if(stag){
-   plant(mushroom,.46,.39,.084,stag)
-   plant(halimeda,-.59,.32,.061,stag)
-   plant(coral,.64,-.36,.069,stag)
-  }
-  if(cabbage)plant(trumpet,-.86,.04,.055,cabbage)
-  if(shelf){
-   plant(finger,.82,-.19,.062,shelf)
-   plant(table,.73,.26,.055,shelf)
-  }
-  if(dome){
-   plant(mushroom,-.79,.23,.065,dome)
-   plant(finger,.47,-.68,.076,dome)
-   plant(table,.92,.12,.061,dome)
-  }
-  if(far){
-   plant(table,-.84,.14,.081,far)
-   plant(coral,.76,.16,.054,far)
-   plant(trumpet,-.47,.37,.047,far)
-  }
-  if(dome)plant(coral,-.56,-.68,.079,dome)
-  if(stag)plant(trumpet,.07,.78,.056,stag)
-  if(algae)plant(halimeda,-.79,.06,.047,algae)
+   plant(coral,.074,.337,.086)
+   plant(finger,.121,.391,.079)
+   plant(coral,.222,.473,.103)
+   plant(plates,.126,.553,.107)
+   plant(table,.306,.605,.145)
+   plant(trumpet,.11,.695,.087)
+   algae=plant(halimeda,.222,.698,.093)
+   plant(finger,.785,.628,.095)
+   plant(coral,.862,.623,.105)
+   plant(table,.963,.648,.093)
+   plant(trumpet,.682,.696,.103)
+   plant(mushroom,.873,.732,.12)
+   plant(mushroom,.764,.751,.075)
   }
   // Place tufts on the visible sand plane only. Reproject each root
   // and reject it if a rock, coral or the edge of the viewport covers it.
   const candidates=fronds
   fronds=[]
   // Keep each feather clump attached to the sampled foreground shelf.
-  for(const u of (phone?[.104]:[.10,.87])){
-   const z=phone?9.4:8.2
-   const spread=phone?3:2
+  for(const u of (phone?[.104]:[.106])){
+   const z=phone?10.55:7.96
+   const spread=3
    for(let k=-spread;k<=spread;k++){
-    const x=(u-.5)*width*z/lens+.064*k
+    const x=(u-.5)*width*z/lens+.098*k
     const y=top[Math.round(z*R)*M+Math.round(x*R+M/2)]
-    if(y< -4.5||sites.some(c=>Math.hypot(c.X-x,c.D-z)<.71*c.size))continue
-    fronds.push({fern:true,x,y:y-.13,z,L:(phone?1.29:1.45)*(.94+.16*cos(k*3)),bend:k*.145,phase:k*.38,ink:0x8fc848})
+    if(sites.some(c=>Math.hypot(c.X-x,c.D-z)<.71*c.size))continue
+    fronds.push({fern:true,x,y:max(-4.44,y-.11),z,L:(phone?1.29:1.76)*(.94+.16*cos(k*3)),bend:k*.127+.20,phase:k*.38,ink:0x8fc848})
    }
   }
   for(const {species,X,Y,D,size} of sites)if(Y>-9){
    species(X,Y,D,size)
   }
   const roots=[]
-  for(let trial=0;trial<1200&&roots.length<(phone?6:12);trial++){
-   const col=floor(rand()*width),row=floor(height*(.63+.366*rand()))
-   if(phone&&abs(col/width-.49)<.105)continue
-   if(algae&&abs(col-algae.x)<algae.radius*1.12&&row<algae.y+height*.18)continue
+  for(let trial=0;trial<1200&&roots.length<(phone?4:9);trial++){
+   const col=floor(rand()*width),row=floor(height*(.63+(phone?.176:.36)*rand()))
+   if(abs(col/width-.49)<(phone?.042:.124))continue
+   if(!phone&&algae&&abs(col-algae.x)<algae.radius*1.12&&row<algae.y+height*.18)continue
    const idx=row*width+col
-   if(color[idx]!==0xb5d6b5||roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*.067))continue
+   if(color[idx]!==0xbadfd2||roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*(phone?.041:.067)))continue
    const Z=depth[idx],X=(col-width*.5)*Z/lens
    if(top[Math.round(Z*R)*M+Math.round(X*R+M/2)]>-4.4)continue
    roots.push([col,row])
-   for(let k=0;k<14;k++){
+   for(let k=0;k<9;k++){
     const blade=candidates[(trial*14+k)%candidates.length]
-    const x=X+(rand()-.5)*.62,z=Z+(rand()-.5)*.36
+    const x=X+(rand()-.5)*(phone?.35:.62),z=Z+(rand()-.5)*.36
     const u=Math.round(width*.5+lens*x/z),v=Math.round(height*.41+lens*4.4/z)
-    if(u<1||u>=width-1||v>=height||color[v*width+u]!==0xb5d6b5)continue
+    if(u<1||u>=width-1||v>=height||color[v*width+u]!==0xbadfd2)continue
     if(top[Math.round(z*R)*M+Math.round(x*R+M/2)]>-4.4)continue
-    fronds.push({...blade,x,y:-4.4,z,L:min(blade.L,z<10?1.65:1.04)})
+    fronds.push({...blade,x,y:-4.4,z,L:(phone?.51:.72)*(.78+.55*rand())})
    }
   }
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(!isFinite(z))continue
    worldX[j]=(j%width-width*.5)*z/lens;worldY[j]=(height*.41-floor(j/width))*z/lens
-   fog[j]=min(.94,max(.025,(z-7)*.034))
+   fog[j]=min(.97,max(.014,(z-14)*.056))
    protectedArea[j]=(color[j]>>>25)&1
   }
   fronds.sort((a,b)=>b.z-a.z)
@@ -391,7 +366,7 @@ export function seabed(){
  }
  let sx,sy,sz
  function shadeBand(d){
-  return .49+.045*d+.38*min(1,max(0,(d-.18)*45))+.295*min(1,max(0,(d-.7)*45))
+  return .52+.16*d+.28*min(1,max(0,(d-.22)*12))+.25*min(1,max(0,(d-.7)*12))
  }
  function pack(ink,d,fog){
   const a=d*(1-fog)
@@ -456,15 +431,18 @@ export function seabed(){
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(z===Infinity)continue
    const X=worldX[j],Y=worldY[j]
-   let d=max(0,sx*nx[j]+sy*ny[j]+sz*nz[j]),beam=0
+   let d=max(0,sx*nx[j]+sy*ny[j]+sz*nz[j])
    if(d>.03){
     d*=1-.63*mask[(floor(j/width)>>1)*sw+((j%width)>>1)]
-    if(ny[j]>.18&&d>.18){
-     const u=floor((X-Y*px)*N/3.6+N*100)%N,v=floor((z+Y*pz)*N/3.6+N*10)%N
-     receivers[used]=j;uv[used]=v*N+u;gain[used++]=d*ny[j]*(color[j]&0x1000000?.28:1)
+    if(ny[j]>.27&&d>.18&&!(color[j]&0x7000000)){
+     const period=color[j]===0xbadfd2?5.9:3.65
+     const u=floor((X-Y*px)*N/period+N*100)%N,v=floor((z+Y*pz)*N/period+N*10)%N
+     receivers[used]=j;uv[used]=v*N+u;gain[used++]=d*ny[j]*(color[j]===0xbadfd2?1:1.18)
     }
    }
    let band=shadeBand(d)
+   if(color[j]===0xbadfd2)band=.69+.26*d
+   if(color[j]&0x10000000)band=.59+.55*d
    if(color[j]&0x8000000){
     // Retain toon steps while letting curved surfaces catch soft fill light.
     const fill=.5+.5*ny[j]
@@ -481,8 +459,21 @@ export function seabed(){
    const intensity=energy[uv[k]]-.69
    if(intensity<=0)continue
    const j=receivers[k],rgb=base[j],ink=color[j]
-   const b=min(.92,intensity*.31)*gain[k]*(1-fog[j])
+   const b=min(.89,intensity*.26)*gain[k]*(1-fog[j])
    pixels[j]=0xff000000|min(255,(rgb&255)+b*((ink>>16)&255))|(min(255,((rgb>>8)&255)+b*((ink>>8)&255))<<8)|(min(255,((rgb>>16)&255)+b*(ink&255))<<16)
+  }
+  // Shallow reflected ripples at the top of the portrait viewport.
+  if(width<height){
+   const rows=height*.05
+   for(let y=0;y<rows;y++){
+    const v=floor(40+105*y/rows)*N
+    const fade=(1-y/rows)**2
+    for(let x=0;x<width;x++){
+     const u=floor(x*N/width*(.92+y/rows*.23))
+     const a=min(145,max(0,(energy[v+u%N]-.44)*fade*58))
+     pixels[y*width+x]=(a<<24)|0xf0fff0
+    }
+   }
   }
   // Limit the slowly swaying grass to 20 updates/sec. Composite only occupied pixels.
   if(t-lastGrass>=1/20||t<lastGrass){
@@ -508,7 +499,7 @@ export function seabed(){
      const row=[-1,1].map(k=>vertex(X+k*.014*L,Y,z,k*.24,.32,1))
      if(last){
       triangle(last[0],last[1],row[0],ink,true);triangle(last[1],row[1],row[0],ink,true)
-      const reach=L*.105*Math.pow(sin(PI*(.03+.94*f)),.59)
+      const reach=L*.095*Math.pow(sin(PI*(.03+.94*f)),.59)
       for(let j=0;j<2;j++){
        const side=j*2-1,U=X+side*reach,V=Y+.068*L
        const tip=vertex(U,V,z+.04*side,side*.58,.75,1)
@@ -527,7 +518,7 @@ export function seabed(){
    for(let i=0;i<=steps;i++){
     const f=i/steps,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.083*f*sin(t*.68+phase*.3+f*2)
     const X=x+L*f*b,Y=y+L*f*(1-.47*b*b),Z=z+.23*L*f*cos(phase)
-    const w=.034*L*(1-.52*f)*(i===steps?.27:1)
+    const w=.043*L*(1-.52*f)*(i===steps?.27:1)
     const row=[-1,0,1].map(q=>vertex(X+q*w*cos(a),Y-b*q*w,Z+q*w*sin(a)+q*q*w*.32,sin(a)+q*.49,.31-b*sin(a),cos(a)-q*.48))
     if(prev)for(let k=0;k<2;k++){
      triangle(prev[k],row[k],row[k+1],ink,true);triangle(prev[k],row[k+1],prev[k+1],ink,true)
@@ -548,32 +539,46 @@ export function direction(){
  return [x,Math.sqrt(1-x*x-z*z),z]
 }
 
-// Accumulate a grid of refracted rays displaced by the slopes of travelling waves.
-// Folds concentrate energy in narrow, moving ribbons.
-
+// Build a seamless cell field. Near a meeting of three cells the
+// highlights widen, like the bright junctions on the sandy channel.
 const N=320,energy=new Float32Array(N*N)
 let loop
-function caustics(t){
- energy.fill(0)
- const wave=Array.from({length:5},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*2*PI/N+t*[1,-2,2,-3,3][j])))
+function lattice(){
+ const field=new Float32Array(N*N)
+ const count=5
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
- const a=wave[0][(3*x+y)%N],b=wave[1][(4*y+N-x)%N],d=wave[2][(3*x+N*3-3*y)%N],e=wave[3][(x+2*y)%N],f=wave[4][(5*x+4*y)%N]
- const X=x+N+2*(8*a-2*b+4*d+3*e+1.5*f),Y=y+N+2*(2*a+7*b-4*d+6*e+1.2*f)
- const i=X|0,j=Y|0,u=X-i,v=Y-j
- for(let k=0;k<2;k++){
- const row=((j+k)%N)*N,p=k?v:1-v
- energy[row+i%N]+=p*(1-u);energy[row+(i+1)%N]+=p*u
+  const u=x*count/N,v=y*count/N
+  let a=10,b=10,c=10
+  for(let j=floor(v)-1;j<=floor(v)+1;j++)for(let i=floor(u)-1;i<=floor(u)+1;i++){
+   const k=(i+count)%count+count*((j+count)%count)
+   const dx=u-i-.5-.32*sin(k*13.91),dy=v-j-.5-.34*cos(k*8.51)
+   const d=dx*dx+dy*dy
+   if(d<a){c=b;b=a;a=d}else if(d<b){c=b;b=d}else if(d<c)c=d
+  }
+  const edge=(Math.sqrt(b)-Math.sqrt(a))/(1+.95*Math.exp(-9*(c-a)))
+  field[y*N+x]=.53+2.78*Math.exp(-324*edge*edge)+.49*Math.exp(-46*edge*edge)
  }
+ return field
+}
+function caustics(t,field){
+ const wave=Array.from({length:4},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*tau/N+t*[1,-2,2,-1][j])))
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const a=wave[0][(2*x+y)%N],b=wave[1][(3*y+N-x)%N],d=wave[2][(5*x+N*3-3*y)%N],e=wave[3][(x+5*y)%N]
+  const X=x+N+11*a-6*b+3*d+1.6*e,Y=y+N+4*a+9*b-2*d+3*e
+  const i=floor(X),j=floor(Y),u=X-i,v=Y-j
+  const l=i%N,r=(i+1)%N,p=(j%N)*N,q=((j+1)%N)*N
+  energy[y*N+x]=((1-u)*field[p+l]+u*field[p+r])*(1-v)+((1-u)*field[q+l]+u*field[q+r])*v
  }
 }
 
 // Bake periodic refraction fields once per session. Interpolate for smooth playback.
 function lightAt(t){
- const frames=160
+ const frames=96
  if(!loop){
+  const field=lattice()
   loop=new Uint8Array(frames*N*N)
   for(let f=0;f<frames;f++){
-   caustics(tau*f/frames)
+   caustics(tau*f/frames,field)
    for(let j=0;j<energy.length;j++){
     const left=j%N===0?j+N-1:j-1,right=(j+1)%N===0?j-N+1:j+1
     const vertical=energy[(j+N)%energy.length]+energy[(j+energy.length-N)%energy.length]
@@ -581,7 +586,7 @@ function lightAt(t){
    }
   }
  }
- const time=t*10,index=floor(time),blend=time-index
+ const time=t*6,index=floor(time),blend=time-index
  const a=index%frames*energy.length,b=(index+1)%frames*energy.length
  for(let j=0;j<energy.length;j++)energy[j]=(loop[a+j]*(1-blend)+loop[b+j]*blend)/64
  return energy

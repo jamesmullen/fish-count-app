@@ -26,7 +26,7 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=9')
+  worker=new Worker('current.js?v=18')
   worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);recycled=data.data.buffer;busy=false}
   worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},8000)
  }catch{worker=null}
@@ -52,7 +52,7 @@ const wake=[]
 function backdrop(t){
  const w=bg.width,h=bg.height,c=skyContext
  const sky=c.createLinearGradient(0,0,0,h)
- ;['#7befda','#089fa5','#03628a','#023951','#061e34'].forEach((color,i)=>sky.addColorStop(i*.25,color))
+ ;['#72dfd6','#1d99aa','#096588','#084364','#052c47'].forEach((color,i)=>sky.addColorStop([0,.18,.445,.71,1][i],color))
  c.fillStyle=sky;c.fillRect(0,0,w,h)
  if(worker){
   if(!busy){
@@ -74,9 +74,9 @@ function backdrop(t){
   const phase=i*2.399
   const x=w*center+Math.min(15,h*.018)*sin(t*(.27+.024*i)+phase)
   const radius=Math.min(w,h)*spread*(1+.13*sin(.42*t+phase))
-  const tilt=-.244+.15*(center-.5)+.015*sin(.31*t+phase)
+  const tilt=(w<h?-.123:-.31)+.15*(center-.5)+.015*sin(.31*t+phase)
   c.setTransform(1,0,tilt,1,x,0)
-  c.globalAlpha=.166+.057*sin(t*(.31+i*.015)+phase)+.026*cos(.67*t+2*phase)
+  c.globalAlpha=.13+.042*sin(t*(.31+i*.015)+phase)+.026*cos(.67*t+2*phase)
   c.drawImage(shaft,-radius,0,2*radius,h*reach)
  }
  c.restore()
@@ -113,13 +113,13 @@ function paint(color,body=false){
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:`varying float haze;uniform vec3 ink;uniform vec3 sun;uniform float t;varying vec3 n,p;
  void main(){vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.),c=ink;
- ${body?`float stripe=min(min(abs(p.x-.49+.12*p.y-.95*p.y*p.y)-.089,abs(p.x+.237-.137*exp(-30.*p.y*p.y))-.121),abs(p.x+.824)-.092);
+ ${body?`float stripe=min(min(abs(p.x-.48+.085*p.y-.89*p.y*p.y)-.102,abs(p.x+.238-.107*exp(-26.*p.y*p.y))-.132),abs(p.x+.824)-.092);
  if(stripe<.032)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3( .87,.96,1.);`:''}
  float d=dot(N,sun);
  float shimmer=.92+.08*sin(p.x*4.+t*1.9+p.y*2.);
- c*=vec3(.86,1.,1.12)*(.58+.64*max(d,0.))*shimmer;c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
+ c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*shimmer;c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(1.-abs(N.z),3.);
- gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.145*haze),1.);
+ gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.086*haze),1.);
  #include <colorspace_fragment>
  }`})
 }
@@ -129,17 +129,17 @@ function oval(root,c,x,y,z,w,h,d,angle=0,geo=ball){
  let o=new T.Mesh(geo,paints.get(c));root.add(o);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=angle;return o
 }
 // Elliptical cross sections along the spine, from caudal peduncle to snout.
-const profile=new T.SplineCurve([[-1,.02],[-.96,.13],[-.79,.184],[-.54,.326],[-.24,.43],[.18,.46],[.49,.41],[.76,.31],[.95,.158],[1,.043],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
+const profile=new T.SplineCurve([[-1,.02],[-.96,.115],[-.79,.168],[-.54,.346],[-.24,.47],[.18,.508],[.49,.457],[.76,.337],[.95,.187],[1,.052],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
 const bodyGeo=new T.SphereGeometry(1,56,32),pos=bodyGeo.attributes.position
 for(let i=0;i<pos.count;i++){
  const x=pos.getX(i),u=(x+1)/2
  let lo=0,hi=1
  for(let k=0;k<14;k++){let mid=(lo+hi)/2;if(profile.getPoint(mid).x<x)lo=mid;else hi=mid}
  const radius=profile.getPoint(hi).y/Math.sqrt(Math.max(1e-7,1-x*x))
- pos.setXYZ(i,x,pos.getY(i)*radius+.018*u**5,pos.getZ(i)*radius*.63)
+ pos.setXYZ(i,x,pos.getY(i)*radius+.018*u**5,pos.getZ(i)*radius*.64)
 }
 bodyGeo.computeVertexNormals()
-paints.set('stripe',paint(0xff740c,true))
+paints.set('stripe',paint(0xff7913,true))
 // Each fin is a curved membrane spanning a series of diverging rays.
 // The root is buried inside the body so the outer edge alone has a margin.
 const finsCache=new Map()
@@ -147,13 +147,13 @@ function fan(parent,id,origin,outline,rays,edge=.84){
  if(!finsCache.has(id)){
   const curve=new T.CatmullRomCurve3(outline.map(([x,y])=>new T.Vector3(x,y,0)))
   const layers=[]
-  for(const [a,b,color] of [[.01,edge,0xed740b],[edge,.968,0x19182a],[.968,1,0x84959e]]){
+  for(const [a,b,color] of [[.01,edge,0xf47e20],[edge,.968,0x201c2b],[.968,1,0x536076]]){
    const vertices=[],indices=[]
    for(let i=0;i<=rays*2;i++){
     const tip=curve.getPoint(i/(2*rays))
     for(const f of [a,(a+b)/2,b]){
      const k=f*(i%2?.987:1)
-     vertices.push(origin[0]+k*(tip.x-origin[0]),origin[1]+k*(tip.y-origin[1]),.03*sin(f*PI)+.006*(i%2))
+     vertices.push(origin[0]+k*(tip.x-origin[0]),origin[1]+k*(tip.y-origin[1]),.032*sin(f*PI)+.008*f*(i%2))
     }
     if(i)for(let j=0;j<2;j++){
      const n=i*3+j
@@ -177,18 +177,18 @@ function clown(){
  const root=group(scene),tail=group(root),fins=[]
  oval(root,'stripe',0,0,0,1,1,1,0,bodyGeo)
  tail.position.x=-.88
- fan(tail,'tail',[.13,0],[[.06,-.132],[-.33,-.31],[-.55,-.32],[-.66,-.13],[-.66,.19],[-.54,.33],[-.34,.31],[.05,.13]],20,.82)
- fan(root,'spinous',[.16,.25],[[.41,.34],[.31,.603],[.09,.673],[-.084,.62],[-.205,.46],[-.28,.35]],12,.9)
+ fan(tail,'tail',[.13,0],[[.06,-.132],[-.33,-.33],[-.55,-.343],[-.66,-.149],[-.66,.16],[-.54,.35],[-.34,.33],[.05,.13]],20,.82)
+ fan(root,'spinous',[.16,.25],[[.41,.34],[.31,.628],[.09,.695],[-.084,.65],[-.205,.46],[-.28,.35]],12,.9)
  fan(root,'soft',[-.48,.21],[[-.24,.34],[-.43,.49],[-.63,.48],[-.79,.37],[-.77,.17],[-.66,.12]],15)
  fan(root,'anal',[-.46,-.19],[[-.69,-.11],[-.75,-.32],[-.61,-.53],[-.36,-.54],[-.18,-.32]],13)
  for(const side of [-1,1]){
-  const f=group(root);f.position.set(.34,-.065,.287*side);fins.push(f)
-  fan(f,'pectoral',[0,0],[[.01,-.04],[-.205,-.276],[-.38,-.25],[-.465,-.05],[-.393,.145],[-.22,.18],[.015,.028]],15)
+  const f=group(root);f.position.set(.30,-.068,.328*side);fins.push(f)
+  fan(f,'pectoral',[0,0],[[.01,-.04],[-.225,-.29],[-.41,-.239],[-.463,-.02],[-.394,.153],[-.22,.18],[.015,.028]],15)
   const pelvic=group(root);pelvic.position.set(.30,-.31,.116*side)
   fan(pelvic,'pelvic',[.04,.06],[[-.24,.02],[-.26,-.15],[-.16,-.298],[-.025,-.276],[.109,-.078],[.105,.06]],10,.82)
-  oval(root,0xad5615,.735,.124,.197*side,.084,.083,.031)
-  oval(root,0x111123,.741,.124,.211*side,.048,.044,.026)
-  oval(root,0xfff5d9,.76,.143,.232*side,.011,.011,.006)
+  oval(root,0xad5615,.738,.126,.204*side,.078,.078,.032)
+  oval(root,0x111123,.744,.127,.226*side,.056,.056,.028)
+  oval(root,0xfff5d9,.76,.15,.252*side,.014,.014,.006)
   const curve=new T.CatmullRomCurve3([[.934,.004,.093],[.98,.01,.06],[1.006,.002,0]].map(([x,y,z])=>new T.Vector3(x,y,z*side)))
   oval(root,0x93300d,0,0,0,1,1,1,0,new T.TubeGeometry(curve,10,.008,5))
  }
@@ -248,6 +248,7 @@ window.addEventListener('pointerdown',event=>{
  hit.yaw=hit.root.rotation.y
  hit.burst=performance.now()
  hit.nextPuff=.12
+ dartSound(hit.z)
 })
 function escapeFish(f,age,t){
  const p=f.root.position,home=p.x
@@ -283,7 +284,7 @@ function animate(ms){
  root.rotation.z=.09*cos(phase*2+i)
  root.rotation.x=.1*sin(phase)
  tail.rotation.y=.63*sin(beat-.85)
- fins.forEach((f,k)=>f.rotation.y=(k?1:-1)*(.43+.32*cos(beat)))
+ fins.forEach((f,k)=>f.rotation.y=(k?1:-1)*(.42+.27*cos(beat)))
  root.scale.setScalar(size*(done?1+.05*sin(t*9+i):Math.min(1,Math.max(.1,(ms-started)/390+.15))))
  })
  renderer.render(scene,camera)
@@ -297,7 +298,7 @@ function animate(ms){
 const habitats={reef:{score:'tide.mp3'}}
 const music=new Audio(habitats.reef.score);music.loop=true;music.volume=.36
 function preference(key){
- try{return localStorage.getItem('reef.'+key)==='true'}catch{return false}
+ try{const value=localStorage.getItem('reef.'+key);return value===null?key==='sound':value==='true'}catch{return key==='sound'}
 }
 function reflect(id,on){
  const button=$('#'+id)
@@ -322,6 +323,41 @@ document.addEventListener('click',event=>{
 $('#music').onclick=()=>{
  playing=!playing;reflect('music',playing)
  if(playing)startMusic();else music.pause()
+}
+// A filtered rush of water under three short air-pocket chirps.
+let waterNoise
+function dartSound(z){
+ if(!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ if(!waterNoise){
+  waterNoise=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.39),ctx.sampleRate)
+  const samples=waterNoise.getChannelData(0)
+  for(let i=0;i<samples.length;i++)samples[i]=random()*2-1
+ }
+ const t=ctx.currentTime,volume=.74+.26*(z+2)/5
+ const rush=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain()
+ rush.buffer=waterNoise
+ filter.type='bandpass';filter.Q.value=.85
+ filter.frequency.setValueAtTime(420,t)
+ filter.frequency.exponentialRampToValueAtTime(1550,t+.073)
+ filter.frequency.exponentialRampToValueAtTime(235,t+.36)
+ gain.gain.setValueAtTime(0,t)
+ gain.gain.linearRampToValueAtTime(.28*volume,t+.049)
+ gain.gain.exponentialRampToValueAtTime(.0001,t+.365)
+ rush.connect(filter).connect(gain).connect(ctx.destination)
+ rush.start(t)
+ for(const [offset,pitch,level] of [[0,340,.068],[.082,570,.044],[.185,810,.024]]){
+  const at=t+offset,o=ctx.createOscillator(),g=ctx.createGain()
+  const hz=pitch*(.93+random()*.14)
+  o.frequency.setValueAtTime(hz,at)
+  o.frequency.exponentialRampToValueAtTime(hz*1.84,at+.058)
+  g.gain.setValueAtTime(0,at)
+  g.gain.linearRampToValueAtTime(level*volume,at+.006)
+  g.gain.exponentialRampToValueAtTime(.0001,at+.108)
+  o.connect(g).connect(ctx.destination)
+  o.start(at);o.stop(at+.11)
+ }
 }
 function pop(freq,delay=0){
  if(!enabled)return
@@ -391,7 +427,7 @@ function software(){
  const data=geo.userData.scratch??=new Float32Array(attr.position.count*5)
  for(let i=0,j=0;i<attr.position.count;i++,j+=5){
  p.fromBufferAttribute(attr.position,i)
- data[j+4]=Math.min(Math.abs(p.x-.49+.12*p.y-.95*p.y*p.y)-.089,Math.abs(p.x+.237-.137*Math.exp(-30*p.y*p.y))-.121,Math.abs(p.x+.824)-.092)
+ data[j+4]=Math.min(Math.abs(p.x-.48+.085*p.y-.89*p.y*p.y)-.102,Math.abs(p.x+.238-.107*Math.exp(-26*p.y*p.y))-.132,Math.abs(p.x+.824)-.092)
  p.applyMatrix4(m).sub(f.root.position)
  n.fromBufferAttribute(attr.normal,i).applyNormalMatrix(normal)
  data[j]=2*s+p.x*k;data[j+1]=s-p.y*k;data[j+2]=p.z
@@ -416,9 +452,9 @@ function software(){
  else if(stripe<.032){red=30;g=26;blue=49}
  }
  const light=A*data[a+3]+B*data[b+3]+D*data[d+3]
- const gloss=(.75+.37*Math.max(0,light))*(.96+.04*sin(X/s*4+waterTime.value*1.9));red*=gloss*.94;g*=gloss;blue*=gloss*1.1;if(light<-.07){red*=.82;g*=.65;blue*=.83}
+ const gloss=(.87+.26*Math.max(0,light))*(.96+.04*sin(X/s*4+waterTime.value*1.9));red*=gloss;g*=gloss;blue*=gloss*1.1;if(light<-.07){red*=.82;g*=.65;blue*=.83}
  if(light>.78){red+=24;g+=24;blue+=15}
- const haze=.025*(3-f.z);red+=(19-red)*haze;g+=(153-g)*haze;blue+=(184-blue)*haze
+ const haze=.018*(3-f.z);red+=(19-red)*haze;g+=(153-g)*haze;blue+=(184-blue)*haze
  pixels[j]=0xff000000|(Math.min(255,blue)<<16)|(Math.min(255,g)<<8)|Math.min(255,red)
  }
  }

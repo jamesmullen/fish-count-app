@@ -83,7 +83,8 @@ console.log({shifts,caustic})
 const checkTap=new Function('assert',`
 const {sin,cos,PI,random}=Math,wake=[]
 for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932]]){
-let callback
+let callback,heard=0
+function dartSound(z){assert([3,.5,-2].includes(z));heard++}
 const window={addEventListener(_,fn){callback=fn}}
 const performance={now:()=>2000}
 ${part('function places','function project')}
@@ -94,6 +95,7 @@ for(let countTest=1;countTest<=10;countTest++){
  for(const f of school)f.root={position:{x:f.x,y:f.y},rotation:{y:0}}
  for(const f of school){
  callback({target:{closest:()=>false},clientX:innerWidth/2+f.x*innerHeight/10,clientY:innerHeight/2-f.y*innerHeight/10})
+ assert.equal(heard,1);heard=0
  assert(f.burst===2000)
  f.phase=0
  for(let step=0;step<=140;step++){
@@ -137,3 +139,26 @@ globalThis.self={postMessage(frame,transfer){
 await import('./current.js')
 for(let i=0;i<5;i++)self.onmessage({data:{width:i===0?400:i===3?340:0,height:320,t:i/60,recycled:returned}})
 console.log('Worker transfer, recycling and resize passed')
+
+// Check the tap envelope and mute path independently from background music.
+const soundTest=new Function('assert','saved',`
+ const localStorage={getItem:key=>key==='reef.sound'?saved:null}
+ const {random}=Math
+ let starts=0,buffers=0,ctx
+ const param={setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}
+ const node=()=>({frequency:param,gain:param,Q:{},connect(next){return next},start(){starts++},stop(){}})
+ class AudioContext{
+  currentTime=0;sampleRate=44100;resume(){}
+  createBuffer(_,length){buffers++;return {getChannelData:()=>new Float32Array(length)}}
+  createBufferSource=node;createBiquadFilter=node;createGain=node;createOscillator=node
+ }
+ const window={AudioContext}
+ ${part('function preference','function reflect')}
+ let enabled=preference('sound')
+ ${part('let waterNoise','function pop')}
+ dartSound(3);dartSound(-2)
+ assert.equal(starts,saved==='false'?0:8)
+ assert.equal(buffers,saved==='false'?0:1)
+`)
+for(const saved of [null,'true','false'])soundTest(assert,saved)
+console.log('Tap sound scheduling and saved mute passed')
