@@ -26,7 +26,7 @@ function fallback(){
 }
 if(typeof Worker!=='undefined'){
  try{
-  worker=new Worker('current.js?v=7')
+  worker=new Worker('current.js?v=8')
   worker.onmessage=({data})=>{if(!data.data?.[(Math.floor(data.height*.83)*data.width+Math.floor(data.width*.5))*4+3]){fallback();return}present(data);busy=false}
   worker.onerror=fallback;setTimeout(()=>{if(worker&&!ready)fallback()},8000)
  }catch{worker=null}
@@ -68,20 +68,20 @@ function backdrop(t){
  c.globalCompositeOperation='screen'
  for(let i=0;i<12;i++){
   const cluster=Math.floor(i/4),phase=i*2.399
-  const drift=Math.min(5,h*.005)*sin(t*(.17+.012*i)+phase)
+  const drift=Math.min(17,h*.019)*sin(t*(.32+.016*i)+phase)
   const x=w*(.21+.38*cluster)+h*.106*sin(phase*3)+drift
   const length=h*(.81+.16*cos(phase))
-  const radius=h*[.28,.074,.035,.14][i%4]*(1+.08*sin(.24*t+phase))
-  const tilt=-.27+.096*(x/w-.5)+.005*sin(.21*t+phase)
+  const radius=h*[.28,.074,.035,.14][i%4]*(1+.22*sin(.39*t+phase))
+  const tilt=-.27+.096*(x/w-.5)+.018*sin(.34*t+phase)
   c.setTransform(1,0,tilt,1,x,0)
-  c.globalAlpha=(.135+.034*sin(t*(.22+i*.009)+phase)+.015*cos(.49*t+2*phase))
+  c.globalAlpha=(.21+.086*sin(t*(.39+i*.013)+phase)+.042*cos(.68*t+2*phase))
   c.drawImage(shaft,-radius,0,2*radius,length)
  }
  c.restore()
  for(let i=0;i<100;i++){
- const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(.019+i%5*.009))%1)
- if(i%5){c.fillStyle='#ceffff65';c.fillRect(x,y,1.45,1.45);continue}
- const r=(.003+.007*(.5+.5*cos(i*3.7)))*h
+ const x=w*(i*.382%1)+h*.018*sin(t+i),y=h*(1-(i*.723+t*(i%11?.012+i%5*.006:.073+i%4*.015))%1)
+ if(i%11){c.fillStyle='#ceffff65';c.fillRect(x,y,1.45,1.45);continue}
+ const r=Math.min(28,(.009+.016*(.5+.5*cos(i*3.7)))*h)
  c.save();c.translate(x,y);c.rotate(.18*sin(t*3+i));c.scale(1+.06*sin(t*4+i),.88)
  const shell=c.createRadialGradient(0,-r*.24,r*.13,0,0,r)
  ;[[0,'#1b7e9c12'],[.54,'#04446152'],[.76,'#63ddfc66'],[.91,'#e3ffffc4'],[1,'#0757766e']].forEach(([k,v])=>shell.addColorStop(k,v))
@@ -99,9 +99,9 @@ function paint(color,body=false){
  varying vec3 n,p;void main(){p=position;n=normalMatrix*normal;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:`uniform vec3 ink;uniform vec3 sun;uniform float t;varying vec3 n,p;
- void main(){vec3 N=normalize(n),c=ink;
- ${body?`float stripe=min(min(abs(p.x-.39+.14*p.y-.26*p.y*p.y)-.116,abs(p.x+.29-.16*exp(-30.*p.y*p.y))-.145),abs(p.x+.84)-.074);
- if(stripe<.026)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3(1.,.98,.91);`:''}
+ void main(){vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.),c=ink;
+ ${body?`float stripe=min(min(abs(p.x-.49+.12*p.y-.95*p.y*p.y)-.089,abs(p.x+.237-.137*exp(-30.*p.y*p.y))-.121),abs(p.x+.824)-.092);
+ if(stripe<.032)c=vec3(.017,.022,.053);if(stripe<0.)c=vec3( .87,.96,1.);`:''}
  float d=dot(N,sun);
  float shimmer=.92+.08*sin(p.x*4.+t*1.9+p.y*2.);
  c*=vec3(.86,1.,1.12)*(.58+.64*max(d,0.))*shimmer;c*=mix(vec3(.54,.39,.58),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
@@ -116,57 +116,68 @@ function oval(root,c,x,y,z,w,h,d,angle=0,geo=ball){
  let o=new T.Mesh(geo,paints.get(c));root.add(o);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.z=angle;return o
 }
 // Elliptical cross sections along the spine, from caudal peduncle to snout.
-const profile=new T.SplineCurve([[-1,.02],[-.96,.13],[-.79,.146],[-.54,.255],[-.24,.38],[.18,.426],[.49,.386],[.76,.289],[.95,.147],[1,.043],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
-const bodyGeo=ball.clone(),pos=bodyGeo.attributes.position
+const profile=new T.SplineCurve([[-1,.02],[-.96,.13],[-.79,.184],[-.54,.326],[-.24,.43],[.18,.46],[.49,.41],[.76,.31],[.95,.158],[1,.043],[1.005,0]].map(([x,y])=>new T.Vector2(x,y)))
+const bodyGeo=new T.SphereGeometry(1,56,32),pos=bodyGeo.attributes.position
 for(let i=0;i<pos.count;i++){
  const x=pos.getX(i),u=(x+1)/2
  let lo=0,hi=1
  for(let k=0;k<14;k++){let mid=(lo+hi)/2;if(profile.getPoint(mid).x<x)lo=mid;else hi=mid}
  const radius=profile.getPoint(hi).y/Math.sqrt(Math.max(1e-7,1-x*x))
- pos.setXYZ(i,x,pos.getY(i)*radius-.052*u**5,pos.getZ(i)*radius*.63)
+ pos.setXYZ(i,x,pos.getY(i)*radius+.018*u**5,pos.getZ(i)*radius*.63)
 }
 bodyGeo.computeVertexNormals()
 paints.set('stripe',paint(0xff740c,true))
+// Each fin is a curved membrane spanning a series of diverging rays.
+// The root is buried inside the body so the outer edge alone has a margin.
+const finsCache=new Map()
+function fan(parent,id,origin,outline,rays,edge=.84){
+ if(!finsCache.has(id)){
+  const curve=new T.CatmullRomCurve3(outline.map(([x,y])=>new T.Vector3(x,y,0)))
+  const layers=[]
+  for(const [a,b,color] of [[.01,edge,0xed740b],[edge,.968,0x19182a],[.968,1,0x84959e]]){
+   const vertices=[],indices=[]
+   for(let i=0;i<=rays*2;i++){
+    const tip=curve.getPoint(i/(2*rays))
+    for(const f of [a,(a+b)/2,b]){
+     const k=f*(i%2?.987:1)
+     vertices.push(origin[0]+k*(tip.x-origin[0]),origin[1]+k*(tip.y-origin[1]),.03*sin(f*PI)+.006*(i%2))
+    }
+    if(i)for(let j=0;j<2;j++){
+     const n=i*3+j
+     indices.push(n-3,n,n+1,n-3,n+1,n-2)
+    }
+   }
+   const geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+   geo.setIndex(indices);geo.computeVertexNormals()
+   layers.push([geo,color])
+  }
+  finsCache.set(id,layers)
+ }
+ for(const [geo,color] of finsCache.get(id)){
+  const o=oval(parent,color,0,0,0,1,1,1,0,geo)
+  o.material.side=T.DoubleSide
+  o.userData.membrane=true
+ }
+}
 function clown(){
- const root=group(scene),tail=group(root),fins=[],dark=0x191d29
- oval(root,'stripe',0,0,0,1,.92,.91,0,bodyGeo)
- tail.position.x=-.91
- function blade(parent,path){
- const shape=new T.Shape()
- shape.moveTo(...path[0])
- for(let i=1;i<path.length;i++)shape.bezierCurveTo(...path[i])
- shape.closePath()
- const geo=new T.ExtrudeGeometry(shape,{depth:.026,bevelThickness:.009,bevelSize:.009,bevelSegments:2,curveSegments:8})
- geo.translate(0,0,-.013)
- geo.setIndex(Array.from({length:geo.attributes.position.count},(_,i)=>i))
- oval(parent,dark,0,0,0,1,1,1,0,geo)
- oval(parent,0xef660f,0,0,0,.927,.895,1.4,0,geo)
- }
- blade(tail,[[.045,.11],[-.17,.13,-.41,.4,-.54,.28],[-.66,.15,-.65,-.18,-.54,-.28],[-.41,-.39,-.21,-.14,.045,-.11]])
- blade(root,[[.5,.31],[.37,.41,.33,.48,.22,.51],[.1,.48,.05,.54,-.16,.46],[-.32,.42,-.5,.55,-.72,.17],[-.6,.16,.2,.18,.5,.31]])
- blade(root,[[-.11,-.31],[-.3,-.49,-.68,-.54,-.71,-.18],[-.56,-.22,-.24,-.27,-.11,-.31]])
+ const root=group(scene),tail=group(root),fins=[]
+ oval(root,'stripe',0,0,0,1,1,1,0,bodyGeo)
+ tail.position.x=-.88
+ fan(tail,'tail',[.13,0],[[.06,-.132],[-.33,-.31],[-.55,-.32],[-.66,-.13],[-.66,.19],[-.54,.33],[-.34,.31],[.05,.13]],20,.82)
+ fan(root,'spinous',[.16,.25],[[.41,.34],[.31,.603],[.09,.673],[-.084,.62],[-.205,.46],[-.28,.35]],12,.9)
+ fan(root,'soft',[-.48,.21],[[-.24,.34],[-.43,.49],[-.63,.48],[-.79,.37],[-.77,.17],[-.66,.12]],15)
+ fan(root,'anal',[-.46,-.19],[[-.69,-.11],[-.75,-.32],[-.61,-.53],[-.36,-.54],[-.18,-.32]],13)
  for(const side of [-1,1]){
- const f=group(root);f.position.set(.24,-.03,.246*side);fins.push(f)
- blade(f,[[0,.044],[-.18,.087,-.4,.064,-.44,-.056],[-.45,-.19,-.32,-.26,-.24,-.22],[-.14,-.17,-.051,-.093,0,-.04]])
- oval(root,0xfab451,.712,.079,.164*side,.093,.096,.036)
- oval(root,0x101521,.718,.079,.181*side,.073,.076,.037)
- oval(root,0xfffeed,.738,.108,.215*side,.018,.018,.009)
- }
- function line(points,r,color,parent=root){
- const curve=new T.CatmullRomCurve3(points.map(v=>new T.Vector3(...v)))
- oval(parent,color,0,0,0,1,1,1,0,new T.TubeGeometry(curve,9,r,5))
- }
- for(const side of [-1,1]){
- line([[.563,.01,.194*side],[.548,-.066,.194*side],[.593,-.153,.164*side]],.009,0xbd5013)
- line([[.912,-.071,.108*side],[.969,-.09,.075*side],[.996,-.086,0]],.012,0x722d21)
- const fin=fins[side===1?1:0]
- for(let k=0;k<5;k++){
- const y=.026-k*.041
- line([[-.03,-.008,.032*side],[-.19,y*.57,.032*side],[-.345,y,.032*side]],.004,0xff9c35,fin)
- }
- for(let k=-3;k<=3;k++){
- line([[-.07,0,.032*side],[-.23,k*.032,.032*side],[-.49,k*.069,.032*side]],.004,0xffa02d,tail)
- }
+  const f=group(root);f.position.set(.34,-.065,.287*side);fins.push(f)
+  fan(f,'pectoral',[0,0],[[.01,-.04],[-.205,-.276],[-.38,-.25],[-.465,-.05],[-.393,.145],[-.22,.18],[.015,.028]],15)
+  const pelvic=group(root);pelvic.position.set(.30,-.31,.116*side)
+  fan(pelvic,'pelvic',[.04,.06],[[-.24,.02],[-.26,-.15],[-.16,-.298],[-.025,-.276],[.109,-.078],[.105,.06]],10,.82)
+  oval(root,0xad5615,.735,.124,.197*side,.084,.083,.031)
+  oval(root,0x111123,.741,.124,.211*side,.048,.044,.026)
+  oval(root,0xfff5d9,.76,.143,.232*side,.011,.011,.006)
+  const curve=new T.CatmullRomCurve3([[.934,.004,.093],[.98,.01,.06],[1.006,.002,0]].map(([x,y,z])=>new T.Vector3(x,y,z*side)))
+  oval(root,0x93300d,0,0,0,1,1,1,0,new T.TubeGeometry(curve,10,.008,5))
  }
  return {root,tail,fins}
 }
@@ -180,7 +191,7 @@ function places(width,height,upper,lower,total){
  const fit=Math.min(span/Math.ceil(total/r)/4.35,H/r/1.98)
  if(fit>best){rows=r;best=fit}
  }
- const size=Math.min(best,.705,73/unit,width*.106/unit),dy=H/rows
+ const size=Math.min(best,.74,80/unit,width*.106/unit),dy=H/rows
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
@@ -342,16 +353,16 @@ function software(){
  const data=geo.userData.scratch??=new Float32Array(attr.position.count*5)
  for(let i=0,j=0;i<attr.position.count;i++,j+=5){
  p.fromBufferAttribute(attr.position,i)
- data[j+4]=Math.min(Math.abs(p.x-.39+.14*p.y-.26*p.y*p.y)-.116,Math.abs(p.x+.29-.16*Math.exp(-30*p.y*p.y))-.145,Math.abs(p.x+.84)-.074)
+ data[j+4]=Math.min(Math.abs(p.x-.49+.12*p.y-.95*p.y*p.y)-.089,Math.abs(p.x+.237-.137*Math.exp(-30*p.y*p.y))-.121,Math.abs(p.x+.824)-.092)
  p.applyMatrix4(m).sub(f.root.position)
  n.fromBufferAttribute(attr.normal,i).applyNormalMatrix(normal)
  data[j]=2*s+p.x*k;data[j+1]=s-p.y*k;data[j+2]=p.z
- data[j+3]=n.dot(sun)
+ data[j+3]=n.dot(sun)*(o.userData.membrane&&n.z<0?-1:1)
  }
  for(let i=0;i<idx.length;i+=3){
  const a=idx[i]*5,b=idx[i+1]*5,d=idx[i+2]*5
  const x=data[a],y=data[a+1],u=data[b]-x,v=data[b+1]-y,r=data[d]-x,l=data[d+1]-y,det=u*l-v*r
- if(det>=0)continue
+ if(o.userData.membrane?Math.abs(det)<.00001:det>=0)continue
  const right=Math.min(w-1,x+Math.max(0,u,r)),bottom=Math.min(h-1,y+Math.max(0,v,l))
  for(let Y=Math.max(0,Math.ceil(y+Math.min(0,v,l)));Y<=bottom;Y++)
  for(let X=Math.max(0,Math.ceil(x+Math.min(0,u,r)));X<=right;X++){
@@ -363,8 +374,8 @@ function software(){
  let red=ink.r*255,g=ink.g*255,blue=ink.b*255
  if(geo===bodyGeo){
  const stripe=A*data[a+4]+B*data[b+4]+D*data[d+4]
- if(stripe<0){red=255;g=254;blue=240}
- else if(stripe<.026){red=30;g=26;blue=49}
+ if(stripe<0){red=232;g=248;blue=255}
+ else if(stripe<.032){red=30;g=26;blue=49}
  }
  const light=A*data[a+3]+B*data[b+3]+D*data[d+3]
  const gloss=(.75+.37*Math.max(0,light))*(.96+.04*sin(X/s*4+waterTime.value*1.9));red*=gloss*.94;g*=gloss;blue*=gloss*1.1;if(light<-.07){red*=.82;g*=.65;blue*=.83}

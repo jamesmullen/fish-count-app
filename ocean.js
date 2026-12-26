@@ -24,7 +24,7 @@ export function seabed(){
    if(blade){
     const d=max(0,k*(sx*X+sy*Y+sz*F))
     if(!bladeColor[j])bladeIndex[bladeCount++]=j
-    bladeColor[j]=pack(ink,.58+d*.69+.07*A,.03)
+    bladeColor[j]=pack(ink,shadeBand(d)+.045*A,.03)
    }else{
     depth[j]=Z;nx[j]=X*k;ny[j]=Y*k;nz[j]=F*k;color[j]=ink
    }
@@ -96,14 +96,14 @@ export function seabed(){
      return vertex(x+r*cos(a),y+rise-.09*size,z+r*sin(a),
       -sin(f*1.4)*cos(angle),.95-.7*f,sin(f*1.4)*sin(angle))
     })
-    if(prev)strip(prev,row,f===1?0xffdf9c:ink)
+    if(prev)strip(prev,row,(f===1?0xffdf9c:ink)|0x2000000)
     prev=row
    }
   }
  }
  function coral(x,y,z,size){
   const ink=pick([0xff7942,0xff4668,0xffaa2e,0xc65edb])
-  const sides=z>18?4:z>12?6:10
+  const sides=z>16?4:z>10?7:12
   function stem(x,y,z,dx,dy,dz,r,n){
    let prev
    for(const [t,k] of [[-.15,1],[.78,.84],[.97,.66],[1.09,.32],[1.11,.01]]){
@@ -116,7 +116,7 @@ export function seabed(){
    }
    if(n)for(let sign of [-1,1])stem(x+dx,y+dy,z+dz,dx*.36+sign*dy*rand()*.74,dy*(.54+rand()*.42),dz*.33+(rand()-.5)*dy,r*.79,n-1)
   }
-  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>18?1:z>12?2:3)
+  for(let j=-2;j<=2;j++)stem(x,y,z,j*size*.135,size*(.27+.26*rand()),size*(rand()-.5)*.52,.103*size,z>16?1:z>10?2:3)
  }
  function mushroom(x,y,z,size){
   const ink=pick([0xfc8840,0xfa5269,0xe8ba52])
@@ -163,7 +163,7 @@ export function seabed(){
  }
  function build(w,h){
   seed=831;fronds=[]
-  const scale=min(1,960/w,720/h)
+  const scale=min(1,1280/w,960/h)
   width=Math.round(w*scale);height=Math.round(h*scale)
   lens=height*1.06
   // Resolution is independent of the CSS viewport.
@@ -207,7 +207,7 @@ export function seabed(){
    const target=side*width/lens*.315
    const rank=s=>abs(s.X/s.D-target)+abs(s.D-12)*.018
    const focal=branches.filter(s=>s.X*side>0&&abs(s.X/s.D)<width/lens*.46).sort((a,b)=>rank(a)-rank(b))[0]
-   if(focal)sites.push({...focal,size:1.36})
+   if(focal)sites.push({...focal,size:1.69})
   }
   // Keep some segmented algae among the quieter rock ledges.
   const ledge=branches.find(b=>b.D>13&&abs(b.X/b.D)<.16)
@@ -218,7 +218,19 @@ export function seabed(){
    site.Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
    if(site.Y>-9&&site.species===mushroom)caps.push(site)
   }
-  for(const {species,X,Y,D,size} of sites)if(Y>-9)species(X,Y,D,size)
+  // Caulerpa, with paired pinnules and a flexible central rachis.
+  for(const [offset,z] of [[-.21,7.2],[.28,9.1],[.42,12.6],[-.14,11.8],[.18,15]]){
+   for(let i=-2;i<=2;i++){
+    const x=offset*z*width/lens+i*.1
+    const bottom=top[Math.round(z*R)*M+Math.round(x*R+M/2)]
+    if(bottom<-5||sites.some(c=>Math.hypot(c.X-x,c.D-z)<(c.species===plates?1.3:.75)*c.size+.22))continue
+    fronds.push({fern:true,x,y:max(-4.4,bottom-.16),z,L:1.88+.43*cos(i*4+z),phase:z+i*.18,bend:i*.19,ink:0x8ec941})
+   }
+  }
+  for(const {species,X,Y,D,size} of sites)if(Y>-9){
+   const hero=species===plates&&D<13&&abs(X/D)>.19*width/lens
+   species(X,Y,D,hero?size*1.46:size)
+  }
   fronds=fronds.filter((f,i)=>(f.z<8||i%(f.z>12?3:2)===0)&&!caps.some(c=>(f.x-c.X)**2+(f.z-c.D)**2<(.69*c.size+.26+f.L*abs(f.bend)*.5)**2))
   for(let j=0;j<depth.length;j++){
    const z=depth[j];if(!isFinite(z))continue
@@ -227,11 +239,14 @@ export function seabed(){
    protectedArea[j]=(color[j]>>>25)&1
   }
   fronds.sort((a,b)=>b.z-a.z)
-  bake(160)
+  bake(N)
   lightAt(0)
   top=nx=ny=nz=raw=scratch=mask=worldX=worldY=null
  }
  let sx,sy,sz
+ function shadeBand(d){
+  return .49+.16*d+.32*min(1,max(0,(d-.14)*10))+.23*min(1,max(0,(d-.68)*11))
+ }
  function pack(ink,d,fog){
   const a=d*(1-fog)
   return 0xff000000|min(255,(ink>>16)*a+5*fog)|(min(255,((ink>>8)&255)*a+111*fog)<<8)|(min(255,(ink&255)*(a+.14*(1-fog))+143*fog)<<16)
@@ -285,11 +300,11 @@ export function seabed(){
     }
    }
    const toon=color[j]&0x1000000
-   const band=toon?.44+.42*min(1,max(0,(d-.22)*22))+.36*min(1,max(0,(d-.71)*21)):.39+.76*d
+   const band=shadeBand(d)
    base[j]=pack(color[j]&0xffffff,band,fog[j])
   }
  }
- function draw(t,energy=lightAt(t),N=160){
+ function draw(t,energy=lightAt(t)){
   pixels.set(base)
   for(let k=0;k<used;k++){
    const intensity=energy[uv[k]]-.69
@@ -311,8 +326,31 @@ export function seabed(){
   return frame
  }
  function grassPass(t){
-  for(const {x,y,z,L,bend,phase,ink} of fronds){
+  for(const {x,y,z,L,bend,phase,ink,fern} of fronds){
    if(abs(x)>width*z/(2*lens)+L||y+L<-.59*height*z/lens)continue
+   if(fern){
+    const n=z<8?20:z<12?14:8
+    const sway=.094*sin(t*.76+phase)
+    let last
+    for(let i=0;i<=n;i++){
+     const f=i/n,dx=L*f*(bend+f*sway),X=x+dx,Y=y+L*f*(1-bend*bend*.35)
+     const row=[-1,1].map(k=>vertex(X+k*.014*L,Y,z,k*.24,.32,1))
+     if(last){
+      triangle(last[0],last[1],row[0],ink,true);triangle(last[1],row[1],row[0],ink,true)
+      const reach=L*.105*Math.pow(sin(PI*(.03+.94*f)),.59)
+      for(let j=0;j<2;j++){
+       const side=j*2-1,U=X+side*reach,V=Y+.068*L
+       const tip=vertex(U,V,z+.04*side,side*.58,.75,1)
+       const ridge=vertex(.5*(U+X),V-.046*L,z-.048,side*.27,.16,1)
+       triangle(last[j],ridge,tip,0x439238,true)
+       triangle(last[j],row[j],ridge,ink,true)
+       triangle(ridge,row[j],tip,0xadd348,true)
+      }
+     }
+     last=row
+    }
+    continue
+   }
    let prev
    const steps=z<8?10:z>12?3:5
    for(let i=0;i<=steps;i++){
@@ -338,14 +376,14 @@ export function direction(){
 // Accumulate a grid of refracted rays displaced by the slopes of travelling waves.
 // Folds concentrate energy in narrow, moving ribbons.
 
-const N=160,energy=new Float32Array(N*N)
+const N=320,energy=new Float32Array(N*N)
 let loop
 function caustics(t){
  energy.fill(0)
  const wave=Array.from({length:5},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*2*PI/N+t*[1,-2,2,-3,3][j])))
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
  const a=wave[0][(3*x+y)%N],b=wave[1][(4*y+N-x)%N],d=wave[2][(3*x+N*3-3*y)%N],e=wave[3][(x+2*y)%N],f=wave[4][(5*x+4*y)%N]
- const X=x+N+8*a-2*b+4*d+3*e+1.5*f,Y=y+N+2*a+7*b-4*d+6*e+1.2*f
+ const X=x+N+2*(8*a-2*b+4*d+3*e+1.5*f),Y=y+N+2*(2*a+7*b-4*d+6*e+1.2*f)
  const i=X|0,j=Y|0,u=X-i,v=Y-j
  for(let k=0;k<2;k++){
  const row=((j+k)%N)*N,p=k?v:1-v
@@ -361,7 +399,11 @@ function lightAt(t){
   loop=new Uint8Array(frames*N*N)
   for(let f=0;f<frames;f++){
    caustics(tau*f/frames)
-   for(let j=0;j<energy.length;j++)loop[f*energy.length+j]=min(255,Math.round(energy[j]*64))
+   for(let j=0;j<energy.length;j++){
+    const left=j%N===0?j+N-1:j-1,right=(j+1)%N===0?j-N+1:j+1
+    const vertical=energy[(j+N)%energy.length]+energy[(j+energy.length-N)%energy.length]
+    loop[f*energy.length+j]=min(255,Math.round(energy[j]*36+(vertical+energy[left]+energy[right])*7))
+   }
   }
  }
  const time=t*10,index=floor(time),blend=time-index

@@ -58,12 +58,12 @@ globalThis.ImageData=class{
 const {seabed}=await import('./ocean.js')
 const reef=seabed()
 reef.build(640,400)
-const energy=new Float32Array(160*160)
-const first=reef.draw(0,energy,160).data.slice()
+const energy=new Float32Array(320*320)
+const first=reef.draw(0,energy,320).data.slice()
 
-const second=reef.draw(2,energy,160).data.slice()
+const second=reef.draw(2,energy,320).data.slice()
 energy.fill(3)
-const lit=reef.draw(2,energy,160).data
+const lit=reef.draw(2,energy,320).data
 let shifts=0,caustic=0
 for(let i=0;i<lit.length;i+=4){
  if(first[i]!==second[i])shifts++
