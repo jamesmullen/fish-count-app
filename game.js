@@ -151,7 +151,7 @@ function places(width,height,upper,lower,total){
  for(let j=0;j<n;j++){
  // One scale and one mesh. Depth alone determines apparent size.
  const z=-7*((result.length*.61803399+.08)%1)
- result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:Math.min(dx*.5-1.77*size,4.6*size)})}
+ result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:dx*.5-1.77*size})}
  }
  return result
 }
@@ -169,7 +169,7 @@ function layout(){
  for(let i=0;i<count;i++){
   Object.assign(school[i],slots[i],{
    lower:5-10*lower/innerHeight,trip:null,phase:i*4.31+.32,
-   speed:Math.min(.75,1.65*slots[i].size/slots[i].range)+i*.008,
+   speed:Math.PI/(9.5+3.2*((i*.618)%1)),
    forward:new T.Vector3(),bend:0,beat:i*7
   })
   const f=school[i],t=performance.now()*.001
@@ -181,29 +181,41 @@ function layout(){
 window.onresize=layout
 // A slot is an anchor, not a fish identity. A closed oval in X/Z gives
 // each turn a swimming radius even where horizontal screen speed is zero.
+function lane(f){
+ // Reserve most of the lane for swimming broadside, even in a crowded row.
+ const r=Math.min(.65*f.size,.32*f.range)
+ const turn=1.16*f.speed/Math.PI
+ return {r,straight:f.range-r,turn,run:(1-turn)/2}
+}
 function patrol(f,t){
- // Constant-speed straights and tangent semicircles prevent a pause
- // at the ends of long lanes. Each arc travels pi times its radius.
- const r=Math.min(.86*f.range,1.08*f.size)
- const straight=f.range-r,half=2*straight+Math.PI*r
+ const {r,straight,turn,run}=lane(f)
  const phase=f.phase+t*f.speed
  const leg=Math.floor(phase/Math.PI)
  const sign=leg%2===0?1:-1
- const d=(phase/Math.PI-leg)*half
+ const u=phase/Math.PI-leg
  let x,z
- if(d<straight){x=d;z=r}
- else if(d>half-straight){x=half-d;z=-r}
+ if(u<run){x=straight*u/run;z=r}
+ else if(u>1-run){x=straight*(1-u)/run;z=-r}
  else{
-  const angle=(d-straight)/r
+  // Blend the straight-line speed into a short, rounded U-turn.
+  const v=(u-run)/turn
+  const slope=Math.min(1,straight*turn/(run*Math.PI*r))
+  const angle=Math.PI*v*(slope+(1-slope)*v*(3-2*v))
   x=straight+r*sin(angle);z=r*cos(angle)
  }
- return new T.Vector3(f.x+sign*x,f.y+f.size*(.13*sign*z/r+.065*sin(phase*2)),f.z+sign*z)
+ return new T.Vector3(f.x+sign*x,f.y+f.size*(.10*sign*z/r+.085*sin(phase*2)),f.z+sign*z)
+}
+function joinPhase(f,corner,arrival){
+ // Enter on the closest part of the straight, already facing into the lane.
+ const {straight,run}=lane(f)
+ const offset=T.MathUtils.clamp((corner.x-f.x)/straight,-1,1)
+ const phase=(offset>0?Math.PI:0)-Math.abs(offset)*run*Math.PI
+ return phase-f.speed*arrival
 }
 function slot(f){return {x:f.x,y:f.y,range:f.range}}
 function distance(a,b){return Math.hypot(b.x-a.x,b.y-a.y)}
-function assignDestination(hit,group){
- const origin=slot(hit)
- const target=group.reduce((a,b)=>distance(origin,a)>distance(origin,b)?a:b)
+function assignDestination(hit,group,corner){
+ const target=group.reduce((a,b)=>distance(corner,a)<=distance(corner,b)?a:b)
  if(target===hit)return [hit]
  // Move the vacancy towards the destination using nearby fish along
  // the route. Each assignment consumes one slot and frees exactly one.
@@ -223,20 +235,28 @@ function assignDestination(hit,group){
  Object.assign(hit,destination)
  return chain
 }
-function plan(f,t,dart){
+function escapeCorner(f){
  const start=f.root.position.clone()
  const side=5*innerWidth/innerHeight
  const radius=f.size*20/(20-start.z)
  const xLimit=side-1.94*radius
  const upper=f.upper-1.85*radius,lower=f.lower+1.85*radius
- const target=new T.Vector3(start.x>0?-xLimit:xLimit,start.y>(upper+lower)*.5?lower:upper,f.z)
+ return new T.Vector3(start.x>0?-xLimit:xLimit,start.y>(upper+lower)*.5?lower:upper,f.z)
+}
+function plan(f,t,cornerPoint){
+ const dart=!!cornerPoint
+ const start=f.root.position.clone()
+ const side=5*innerWidth/innerHeight
+ const radius=f.size*20/(20-start.z)
+ const target=cornerPoint??new T.Vector3(f.x,f.y,f.z)
  // Use a shared tangent on both sides of the corner. The fish banks
  // through it in depth instead of stopping to rotate at the waypoint.
  const outward=target.clone().sub(start).normalize()
  const tangent=new T.Vector3(-outward.y*.23,outward.x*.23,start.z< -3?1:-1).normalize()
  const corner=tangent.multiplyScalar(.92*f.size)
- const duration=dart?2.4:Math.min(2.05,1.1+.13*distance(start,f))
  const split=dart?.87:0
+ const duration=dart?split+Math.min(1.45,.64+.21*distance(target,f)):Math.min(2.05,1.1+.13*distance(start,f))
+ if(dart)f.phase=joinPhase(f,target,t+duration)
  const end=patrol(f,t+duration)
  const arrival=patrol(f,t+duration+.01).sub(end).multiplyScalar((duration-split)/.03)
  const lead=f.forward.clone().multiplyScalar(1.12*f.size)
@@ -297,7 +317,8 @@ window.addEventListener('pointerdown',event=>{
  })
  if(!hit)return
  const t=performance.now()*.001
- for(const f of assignDestination(hit,group))plan(f,t,f===hit)
+ const corner=escapeCorner(hit)
+ for(const f of assignDestination(hit,group,corner))plan(f,t,f===hit?corner:null)
  dartSound(hit.z)
 })
 let previous=0

@@ -60,7 +60,7 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
  function dartSound(z){assert(z<=0&&z>=-7);heard++}
  const window={addEventListener(_,fn){callback=fn}}
  const performance={now:()=>clock*1000}
- ${part('function patrol','let previous=')}
+ ${part('function lane','let previous=')}
  const key=f=>[f.x,f.y].join(',')
  function tap(f){
   const p=f.root.position
@@ -72,14 +72,17 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
    school=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.57,count)
    const slots=school.map(key).sort()
    school.forEach((f,i)=>{
-    Object.assign(f,{root:new T.Object3D(),lower:-2.8,phase:i*4.31+.32,speed:.5,bend:0,beat:0,forward:new T.Vector3()})
+    Object.assign(f,{root:new T.Object3D(),lower:-2.8,phase:i*4.31+.32,speed:Math.PI/(9.5+3.2*((i*.618)%1)),bend:0,beat:0,forward:new T.Vector3()})
     swim(f,clock,1)
    })
-   const f=school[index],original=slot(f),maxDistance=Math.max(...school.map(g=>distance(g,f)))
+   const f=school[index],goal=escapeCorner(f),nearest=Math.min(...school.map(g=>distance(g,goal)))
    const atTap=f.root.position.clone()
    tap(f)
    assert.equal(heard,1)
-   assert.equal(distance(f,original),maxDistance)
+   assert.equal(distance(f,goal),nearest)
+   const landing=f.trip.inbound.v3
+   assert(Math.abs(landing.x-goal.x)<=Math.abs(f.x-goal.x)+1e-6)
+   assert(pointAt(f,f.trip.t+f.trip.duration).distanceTo(landing)<1e-6)
    assert.deepEqual(school.map(key).sort(),slots)
    assert(pointAt(f,clock).distanceTo(atTap)<1e-6)
    const corner=f.trip.outbound.v3
@@ -104,8 +107,14 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
     for(const g of school)swim(g,clock,.06)
     assert.deepEqual(school.map(key).sort(),slots)
    }
+   const {run}=lane(f)
+   assert(2*run*Math.PI/f.speed>8)
    const turn=(Math.PI/2-f.phase)/f.speed
    f.trip=null
+   for(const boundary of [run,1-run,1,1+run,2-run]){
+    const at=(boundary*Math.PI-f.phase)/f.speed
+    assert(patrol(f,at-.001).distanceTo(patrol(f,at+.001))<.01)
+   }
    const before=patrol(f,turn-.45),after=patrol(f,turn+.45)
    assert(before.z-after.z>f.size*.1)
    assert(Math.abs(before.x-after.x)<1e-5)
@@ -114,7 +123,7 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
 }
 `)
 checkTap(T,assert,places)
-console.log('275 farthest-slot escapes, repeated taps and curved turns passed')
+console.log('275 nearest-slot escapes, repeated taps and curved turns passed')
 // Check the tap envelope and mute path independently from background music.
 const soundTest=new Function('assert','saved',`
  const localStorage={getItem:key=>key==='reef.sound'?saved:null}
