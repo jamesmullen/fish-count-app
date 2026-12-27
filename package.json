@@ -4,7 +4,7 @@
     "three": "^0.180.0"
   },
   "scripts": {
-    "build": "esbuild game.js current.js --bundle --minify --outdir=dist"
+    "build": "esbuild game.js --bundle --minify --outdir=dist"
   },
   "type": "module"
 }

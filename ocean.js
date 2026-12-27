@@ -1,51 +1,37 @@
-// Perspective mesh rasterizer with a deferred lighting pass. Cache geometry
-// intersections for the fixed camera, never the lighting or final colours.
 import * as T from 'three'
 const {sin,cos,PI,abs,max,min,floor}=Math
 const tau=2*PI
-export function seabed(){
- let width,height,lens,frame,pixels,seed=78
+export function geometry(width,height){
+ let seed=831,fronds=[],motion=null
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  const pick=a=>a[floor(rand()*a.length)]
- let bladeColor,bladeIndex,bladeCount,lastGrass,base,receivers,uv,gain,used,protectedArea,worldX,worldY,fog,sw,sh,depth,nx,ny,nz,color,top,fronds,mask,raw,scratch
- const M=1536,R=24
- function triangle(a,b,c,ink,blade=false){
-  const u=b.x-a.x,v=b.y-a.y,r=c.x-a.x,l=c.y-a.y,det=u*l-v*r
-  if(abs(det)<1e-6)return
-  const x0=max(0,Math.ceil(min(a.x,b.x,c.x))),x1=min(width-1,max(a.x,b.x,c.x))
-  const y0=max(0,Math.ceil(min(a.y,b.y,c.y))),y1=min(height-1,max(a.y,b.y,c.y))
-  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-   const B=((x-a.x)*l-(y-a.y)*r)/det,C=((y-a.y)*u-(x-a.x)*v)/det,A=1-B-C
-   if(min(A,B,C)<-.00001)continue
-   const j=y*width+x,Z=1/(A/a.z+B/b.z+C/c.z)
-   if(Z>depth[j]||blade&&protectedArea[j])continue
-   const X=A*a.i+B*b.i+C*c.i,Y=A*a.j+B*b.j+C*c.j,F=A*a.k+B*b.k+C*c.k
-   const k=(blade&&F<0?-1:1)/Math.sqrt(X*X+Y*Y+F*F+.000001)
-   if(blade){
-    const d=max(0,k*(sx*X+sy*Y+sz*F))
-    if(!bladeColor[j])bladeIndex[bladeCount++]=j
-    bladeColor[j]=pack(ink,shadeBand(d)*1.13,.03)
-   }else{
-    depth[j]=Z;nx[j]=X*k;ny[j]=Y*k;nz[j]=F*k;color[j]=ink
-   }
-  }
- }
- function vertex(x,y,z,i,j,k){
-  return {x:width*.5+lens*x/z,y:height*.41-lens*y/z,z,i,j,k}
- }
- // Build a top-down visibility field from coral and stone triangles.
+ const lens=height*1.06,sites=[],positions=[],normals=[],colors=[],moves=[],indices=[]
+ function vertex(x,y,z,i,j,k){return {x,y,z,i,j,k}}
  function face(a,b,c,ink){
-  triangle(a,b,c,ink)
-  const ax=(a.x-width*.5)*a.z/lens*R+M/2,bx=(b.x-width*.5)*b.z/lens*R+M/2,cx=(c.x-width*.5)*c.z/lens*R+M/2
-  const ay=a.z*R,by=b.z*R,cy=c.z*R,u=bx-ax,v=by-ay,r=cx-ax,l=cy-ay,det=u*l-v*r
-  if(abs(det)<.0001)return
-  for(let y=max(0,Math.ceil(min(ay,by,cy)));y<=min(M-1,max(ay,by,cy));y++)
-  for(let x=max(0,Math.ceil(min(ax,bx,cx)));x<=min(M-1,max(ax,bx,cx));x++){
-   const B=((x-ax)*l-(y-ay)*r)/det,C=((y-ay)*u-(x-ax)*v)/det,A=1-B-C
-   if(min(A,B,C)<0)continue
-   const Y=(height*.41*(A*a.z+B*b.z+C*c.z)-A*a.z*a.y-B*b.z*b.y-C*c.z*c.y)/lens
-   top[y*M+x]=max(top[y*M+x],Y)
+  for(const v of [a,b,c]){
+   if(v.index===undefined||v.ink!==ink){
+    v.index=positions.length/3;v.ink=ink
+    positions.push(v.x,v.y,-v.z)
+    const l=Math.hypot(v.i,v.j,v.k)||1
+    normals.push(v.i/l,v.j/l,v.k/l)
+    const kind=motion?3:ink===0xbadfd2?1:ink&0x4000000?4:ink>0xffffff?2:0
+    colors.push((ink>>16)&255,(ink>>8)&255,ink&255,kind)
+    if(motion){
+     const f=max(0,(v.y-motion.y)/motion.L)
+     moves.push(f*f*motion.L*(motion.fern?.158:.083),motion.phase,motion.fern?.91:.68)
+    }else moves.push(0,0,0)
+   }
+   indices.push(v.index)
   }
+ }
+ function finish(){
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+  g.setAttribute('pigment',new T.Uint8BufferAttribute(colors,4,true))
+  g.setAttribute('motion',new T.Float32BufferAttribute(moves,3))
+  g.setIndex(indices)
+  return g
  }
  function strip(a,b,ink){
   for(let i=0;i<a.length;i++){
@@ -53,7 +39,7 @@ export function seabed(){
    face(a[i],b[i],b[j],ink);face(a[i],a[j],b[j],ink)
   }
  }
- const rockGeo=[1,3,6].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
+ const rockGeo=[1,2,4].map(n=>new T.IcosahedronGeometry(1,n).attributes.position)
  function rock(x,y,z,w,h){
   const ink=pick([0x245779,0x285a79,0x284e72,0x2e6887,0x2a5575])
   const geo=rockGeo[z>20?0:z>12?1:2],points=[]
@@ -217,24 +203,6 @@ export function seabed(){
  function grass(x,y,z,size){
   for(let i=0;i<12;i++)fronds.push({x:x+rand()*.5,y,z:z+rand()*.33,L:size*(.43+.7*rand()),bend:rand()*1.32-.66,phase:rand()*tau,ink:pick([0x20ac82,0x80bd52,0x2ea678,0x1a8671,0x91c563])})
  }
- function build(w,h){
-  seed=831;fronds=[]
-  const scale=w<h?min(1.38,800/w,1200/h):min(1,1280/w,960/h)
-  width=Math.round(w*scale);height=Math.round(h*scale)
-  lens=height*1.06
-  // Resolution is independent of the CSS viewport.
-  frame=new ImageData(width,height);pixels=new Uint32Array(frame.data.buffer)
-  const buf=()=>new Float32Array(width*height)
-  depth=buf().fill(Infinity);color=new Uint32Array(depth.length);nx=buf();ny=buf();nz=buf()
-  sw=Math.ceil(width/2);sh=Math.ceil(height/2)
-  mask=new Float32Array(sw*sh);raw=mask.slice();scratch=mask.slice();
-  worldX=buf();worldY=buf();fog=buf();protectedArea=new Uint8Array(depth.length)
-  const sites=[];
-  top=new Float32Array(M*M).fill(-10)
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-   const j=y*width+x,z=4.4*lens/(y-height*.41)
-   if(z>0&&z<45){depth[j]=z;ny[j]=1;color[j]=0xbadfd2}
-  }
   const phone=width<height
   // Coordinates are projected shelf centres, depth, screen half-width and height.
   // Keep the far ridge behind the swimming area and the central sand uninterrupted.
@@ -267,24 +235,33 @@ export function seabed(){
    rock(X,Y-h*.7,d,radius,h)
   }
   grass(0,-4.57,7.4,1.7)
-  // Snap each colony to a visible, upward-facing rock shelf before planting.
+
+  // Ray tests run only on layout changes. They select rock anchors, never pixels.
+  const terrain=finish(),stone=new T.Mesh(terrain,new T.MeshBasicMaterial({side:T.DoubleSide}))
+  const ray=new T.Raycaster(),origin=new T.Vector3(),down=new T.Vector3(0,-1,0)
+  function hit(x,y){
+   ray.set(origin,new T.Vector3((x-width*.5)/lens,(height*.41-y)/lens,-1).normalize())
+   return ray.intersectObject(stone,false)[0]
+  }
+  function rockHeight(x,z){
+   ray.set(new T.Vector3(x,10,-z),down)
+   return ray.intersectObject(stone,false)[0]?.point.y??-10
+  }
   const colonyScale=min(1,width/height*.92)
   function plant(species,u,v,r){
-   let best,score=Infinity
    const radius=r*height*colonyScale
-   for(let y=floor(.25*height);y<height*.84;y+=3)for(let x=3;x<width-3;x+=3){
-    const j=y*width+x,D=depth[j]
-    if(D>28||ny[j]<.44||color[j]===0xbadfd2)continue
-    const cost=(x-u*width)**2+(y-v*height)**2+max(0,D-16)**2*height*.42
-    if(cost>=score||x<radius*.52||width-x<radius*.52)continue
-    const X=(x-width*.5)*D/lens,Y=top[Math.round(D*R)*M+Math.round(X*R+M/2)]
-    if(abs(height*.41-Y*lens/D-y)>5)continue
-    if(sites.some(s=>Math.hypot(s.x-x,s.y-y)<(radius+s.radius)*.49))continue
-    score=cost
-    best={species,X,Y,D,size:radius*D/lens,x,y,radius}
+   for(let i=0;i<110;i++){
+    const a=i*2.4,d=Math.sqrt(i)*.16*radius
+    const x=u*width+cos(a)*d,y=v*height+sin(a)*d
+    if(x<radius*.5||x>width-radius*.5||sites.some(s=>Math.hypot(s.x-x,s.y-y)<(radius+s.radius)*.49))continue
+    const h=hit(x,y)
+    if(!h||abs(h.face.normal.y)<.44||h.point.z< -20)continue
+    const {x:X,y:Y,z}=h.point,D=-z
+    if(rockHeight(X,D)>Y+.08)continue
+    const site={species,X,Y,D,size:radius*D/lens,x,y,radius}
+    sites.push(site)
+    return site
    }
-   if(best)sites.push(best)
-   return best
   }
   const table=(...p)=>colony(...p,'table')
   const finger=(...p)=>colony(...p,'finger')
@@ -326,7 +303,7 @@ export function seabed(){
    const spread=3
    for(let k=-spread;k<=spread;k++){
     const x=(u-.5)*width*z/lens+.098*k
-    const y=top[Math.round(z*R)*M+Math.round(x*R+M/2)]
+    const y=rockHeight(x,z)
     if(sites.some(c=>Math.hypot(c.X-x,c.D-z)<.71*c.size))continue
     fronds.push({fern:true,x,y:max(-4.44,y-.11),z,L:(phone?1.29:1.76)*(.94+.16*cos(k*3)),bend:k*.127+.20,phase:k*.38,ink:0x8fc848})
    }
@@ -339,174 +316,44 @@ export function seabed(){
    const col=floor(rand()*width),row=floor(height*(.63+(phone?.176:.36)*rand()))
    if(abs(col/width-.49)<(phone?.042:.124))continue
    if(!phone&&algae&&abs(col-algae.x)<algae.radius*1.12&&row<algae.y+height*.18)continue
-   const idx=row*width+col
-   if(color[idx]!==0xbadfd2||roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*(phone?.041:.067)))continue
-   const Z=depth[idx],X=(col-width*.5)*Z/lens
-   if(top[Math.round(Z*R)*M+Math.round(X*R+M/2)]>-4.4)continue
+
+   if(roots.some(([u,v])=>Math.hypot(u-col,v-row)<height*(phone?.041:.067)))continue
+   const Z=4.4*lens/(row-.41*height),X=(col-width*.5)*Z/lens
+   if((hit(col,row)?.distance??Infinity)<Math.hypot(X,Z,4.4)||rockHeight(X,Z)>-4.4)continue
    roots.push([col,row])
    for(let k=0;k<9;k++){
     const blade=candidates[(trial*14+k)%candidates.length]
     const x=X+(rand()-.5)*(phone?.35:.62),z=Z+(rand()-.5)*.36
     const u=Math.round(width*.5+lens*x/z),v=Math.round(height*.41+lens*4.4/z)
-    if(u<1||u>=width-1||v>=height||color[v*width+u]!==0xbadfd2)continue
-    if(top[Math.round(z*R)*M+Math.round(x*R+M/2)]>-4.4)continue
+    if(u<1||u>=width-1||v>=height)continue
+
     fronds.push({...blade,x,y:-4.4,z,L:(phone?.51:.72)*(.78+.55*rand())})
    }
   }
-  for(let j=0;j<depth.length;j++){
-   const z=depth[j];if(!isFinite(z))continue
-   worldX[j]=(j%width-width*.5)*z/lens;worldY[j]=(height*.41-floor(j/width))*z/lens
-   fog[j]=min(.97,max(.014,(z-14)*.056))
-   protectedArea[j]=(color[j]>>>25)&1
-  }
-  fronds.sort((a,b)=>b.z-a.z)
-  bake(N)
-  lightAt(0)
-  top=nx=ny=nz=raw=scratch=mask=worldX=worldY=null
- }
- let sx,sy,sz
- function shadeBand(d){
-  return .52+.16*d+.28*min(1,max(0,(d-.22)*12))+.25*min(1,max(0,(d-.7)*12))
- }
- function pack(ink,d,fog){
-  const a=d*(1-fog)
-  return 0xff000000|min(255,(ink>>16)*a+5*fog)|(min(255,((ink>>8)&255)*a+111*fog)<<8)|(min(255,(ink&255)*(a+.14*(1-fog))+143*fog)<<16)
- }
- function shadows(px,pz){
 
-  for(let cell=0;cell<raw.length;cell++){
-   const j=(cell%sw)*2+floor(cell/sw)*2*width
-   const z=depth[j];if(z===Infinity)continue
-   const X=worldX[j],Y=worldY[j]
-    // Filter visibility comparisons, not height, so separate surfaces stay separate.
-    let shade=0
-    for(let h=.2;h<5;h*=1.84){
-     const a=(X+h*px)*R+M/2,b=(z-h*pz)*R,i=floor(a),k=floor(b)*M+i
-     if(i<0||i>=M-1||k<0||k>=top.length-M-1)continue
-     const u=a-i,v=b-floor(b),y=Y+h+.035
-     const p=min(1,max(0,(top[k]-y)*5)),q=min(1,max(0,(top[k+1]-y)*5))
-     const r=min(1,max(0,(top[k+M]-y)*5)),s=min(1,max(0,(top[k+M+1]-y)*5))
-     shade=max(shade,(p+(q-p)*u)*(1-v)+(r+(s-r)*u)*v)
-     if(shade>.99)break
-    }
-    raw[cell]=shade
-
-  }
-  // Feather only the occlusion channel, keeping material boundaries sharp.
-  for(const stride of [1,sw]){
-   const src=stride===1?raw:scratch,dst=stride===1?scratch:mask
-   for(let j=0;j<src.length;j++){
-    if(j<3*stride||j>=src.length-3*stride){dst[j]=src[j];continue}
-    dst[j]=(4*src[j]+3*(src[j-stride]+src[j+stride])+2*(src[j-stride*2]+src[j+stride*2])+src[j-stride*3]+src[j+stride*3])/16
-   }
-  }
- }
- // Sample visible folds in the normal hemisphere once during the lighting bake.
- function foldOcclusion(j){
-  const x=j%width,y=floor(j/width),z=depth[j]
-  const radius=min(.58,z*.038*min(width,height)/lens)
-  let sum=0
-  for(let i=0;i<48;i++){
-   const r=radius*lens/z*(.05+.95*i/48)
-   const u=x+Math.round(r*cos(i*2.4)),v=y+Math.round(r*sin(i*2.4))
-   if(u<0||v<0||u>=width||v>=height)continue
-   const k=v*width+u
-   if(!(color[k]&0x8000000))continue
-   const dx=worldX[k]-worldX[j],dy=worldY[k]-worldY[j],dz=z-depth[k]
-   const dist=Math.hypot(dx,dy,dz)
-   if(dist<.001||dist>=radius)continue
-   const facing=(dx*nx[j]+dy*ny[j]+dz*nz[j])/dist
-   sum+=max(0,facing-.08)*(1-dist/radius)
-  }
-  return min(.29,sum*.052)
- }
- function bake(N){
-  ;[sx,sy,sz]=direction(0)
-  const px=sx/sy,pz=sz/sy
-  shadows(px,pz)
-  bladeColor=new Uint32Array(depth.length);bladeIndex=bladeColor.slice();bladeCount=0;lastGrass=-1
-  base=new Uint32Array(depth.length);used=0
-  receivers=new Uint32Array(depth.length);uv=new Uint32Array(depth.length);gain=new Float32Array(depth.length)
-  pixels.fill(0)
-  for(let j=0;j<depth.length;j++){
-   const z=depth[j];if(z===Infinity)continue
-   const X=worldX[j],Y=worldY[j]
-   let d=max(0,sx*nx[j]+sy*ny[j]+sz*nz[j])
-   if(d>.03){
-    d*=1-.63*mask[(floor(j/width)>>1)*sw+((j%width)>>1)]
-    if(ny[j]>.27&&d>.18&&!(color[j]&0x7000000)){
-     const period=color[j]===0xbadfd2?5.9:3.65
-     const u=floor((X-Y*px)*N/period+N*100)%N,v=floor((z+Y*pz)*N/period+N*10)%N
-     receivers[used]=j;uv[used]=v*N+u;gain[used++]=d*ny[j]*(color[j]===0xbadfd2?1:1.18)
-    }
-   }
-   let band=shadeBand(d)
-   if(color[j]===0xbadfd2)band=.69+.26*d
-   if(color[j]&0x10000000)band=.59+.55*d
-   if(color[j]&0x8000000){
-    // Retain toon steps while letting curved surfaces catch soft fill light.
-    const fill=.5+.5*ny[j]
-    band=.83*band+.17*(.31+.61*d+.38*fill)
-    if(color[j]&0x4000000)band=.49+.48*band
-    band*=1-foldOcclusion(j)
-   }
-   base[j]=pack(color[j]&0xffffff,band,fog[j])
-  }
- }
- function draw(t,energy=lightAt(t)){
-  pixels.set(base)
-  for(let k=0;k<used;k++){
-   const intensity=energy[uv[k]]-.69
-   if(intensity<=0)continue
-   const j=receivers[k],rgb=base[j],ink=color[j]
-   const b=min(.89,intensity*.26)*gain[k]*(1-fog[j])
-   pixels[j]=0xff000000|min(255,(rgb&255)+b*((ink>>16)&255))|(min(255,((rgb>>8)&255)+b*((ink>>8)&255))<<8)|(min(255,((rgb>>16)&255)+b*(ink&255))<<16)
-  }
-  // Shallow reflected ripples at the top of the portrait viewport.
-  if(width<height){
-   const rows=height*.05
-   for(let y=0;y<rows;y++){
-    const v=floor(40+105*y/rows)*N
-    const fade=(1-y/rows)**2
-    for(let x=0;x<width;x++){
-     const u=floor(x*N/width*(.92+y/rows*.23))
-     const a=min(145,max(0,(energy[v+u%N]-.44)*fade*58))
-     pixels[y*width+x]=(a<<24)|0xf0fff0
-    }
-   }
-  }
-  // Limit the slowly swaying grass to 20 updates/sec. Composite only occupied pixels.
-  if(t-lastGrass>=1/20||t<lastGrass){
-   lastGrass=t
-   for(let k=0;k<bladeCount;k++)bladeColor[bladeIndex[k]]=0
-   bladeCount=0
-   grassPass(t)
-  }
-  for(let k=0;k<bladeCount;k++){
-   const j=bladeIndex[k];pixels[j]=bladeColor[j]
-  }
-  return frame
- }
- function grassPass(t){
+  terrain.dispose();stone.material.dispose()
+  const sand=[[-130,5],[130,5],[130,45],[-130,45]].map(([x,z])=>vertex(x,-4.4,z,0,1,0))
+  face(sand[0],sand[1],sand[2],0xbadfd2);face(sand[0],sand[2],sand[3],0xbadfd2)
   for(const {x,y,z,L,bend,phase,ink,fern} of fronds){
    if(abs(x)>width*z/(2*lens)+L||y+L<-.59*height*z/lens)continue
+   motion={y,L,phase,fern}
    if(fern){
     const n=z<8?20:z<12?14:8
-    const sway=.158*sin(t*.91+phase)
+
     let last
     for(let i=0;i<=n;i++){
-     const f=i/n,dx=L*f*(bend+f*sway),X=x+dx,Y=y+L*f*(1-bend*bend*.35)
+     const f=i/n,dx=L*f*(bend),X=x+dx,Y=y+L*f*(1-bend*bend*.35)
      const row=[-1,1].map(k=>vertex(X+k*.014*L,Y,z,k*.24,.32,1))
      if(last){
-      triangle(last[0],last[1],row[0],ink,true);triangle(last[1],row[1],row[0],ink,true)
+      face(last[0],last[1],row[0],ink);face(last[1],row[1],row[0],ink)
       const reach=L*.095*Math.pow(sin(PI*(.03+.94*f)),.59)
       for(let j=0;j<2;j++){
        const side=j*2-1,U=X+side*reach,V=Y+.068*L
        const tip=vertex(U,V,z+.04*side,side*.58,.75,1)
        const ridge=vertex(.5*(U+X),V-.046*L,z-.048,side*.27,.16,1)
-       triangle(last[j],ridge,tip,0x439238,true)
-       triangle(last[j],row[j],ridge,ink,true)
-       triangle(ridge,row[j],tip,0xadd348,true)
+       face(last[j],ridge,tip,0x439238)
+       face(last[j],row[j],ridge,ink)
+       face(ridge,row[j],tip,0xadd348)
       }
      }
      last=row
@@ -516,78 +363,202 @@ export function seabed(){
    let prev
    const steps=z<8?10:z>12?3:5
    for(let i=0;i<=steps;i++){
-    const f=i/steps,a=phase+f*3+.052*sin(t*.42+phase),b=bend*f+.083*f*sin(t*.68+phase*.3+f*2)
+    const f=i/steps,a=phase+f*3,b=bend*f
     const X=x+L*f*b,Y=y+L*f*(1-.47*b*b),Z=z+.23*L*f*cos(phase)
     const w=.043*L*(1-.52*f)*(i===steps?.27:1)
     const row=[-1,0,1].map(q=>vertex(X+q*w*cos(a),Y-b*q*w,Z+q*w*sin(a)+q*q*w*.32,sin(a)+q*.49,.31-b*sin(a),cos(a)-q*.48))
     if(prev)for(let k=0;k<2;k++){
-     triangle(prev[k],row[k],row[k+1],ink,true);triangle(prev[k],row[k+1],prev[k+1],ink,true)
+     face(prev[k],row[k],row[k+1],ink);face(prev[k],row[k+1],prev[k+1],ink)
     }
     prev=row
    }
   }
- }
- function reuse(bytes){
-  frame=new ImageData(new Uint8ClampedArray(bytes),width,height)
-  pixels=new Uint32Array(bytes)
- }
- return {build,draw,reuse}
-}
 
+ const result=finish()
+ result.userData.colonies=sites.length
+ return result
+}
 export function direction(){
  const x=.36,z=.31
  return [x,Math.sqrt(1-x*x-z*z),z]
 }
 
-// Build a seamless cell field. Near a meeting of three cells the
-// highlights widen, like the bright junctions on the sandy channel.
-const N=320,energy=new Float32Array(N*N)
-let loop
-function lattice(){
- const field=new Float32Array(N*N)
- const count=5
- for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-  const u=x*count/N,v=y*count/N
-  let a=10,b=10,c=10
-  for(let j=floor(v)-1;j<=floor(v)+1;j++)for(let i=floor(u)-1;i<=floor(u)+1;i++){
-   const k=(i+count)%count+count*((j+count)%count)
-   const dx=u-i-.5-.32*sin(k*13.91),dy=v-j-.5-.34*cos(k*8.51)
-   const d=dx*dx+dy*dy
-   if(d<a){c=b;b=a;a=d}else if(d<b){c=b;b=d}else if(d<c)c=d
-  }
-  const edge=(Math.sqrt(b)-Math.sqrt(a))/(1+.95*Math.exp(-9*(c-a)))
-  field[y*N+x]=.53+2.78*Math.exp(-324*edge*edge)+.49*Math.exp(-46*edge*edge)
+// One WebGL context draws the reef and fish. The background uses its own
+// perspective projection inside the far portion of the shared depth range.
+const ripples=`
+uniform sampler2D cells;
+float ribbons(vec2 uv,float t){
+ vec4 w=sin(6.2831853*vec4(2.*uv.x+uv.y,3.*uv.y-uv.x,5.*uv.x-3.*uv.y,uv.x+5.*uv.y)+t*vec4(1.,-2.,2.,-1.));
+ uv+=vec2(dot(w,vec4(11.,-6.,3.,1.6)),dot(w,vec4(4.,9.,-2.,3.)))/320.;
+ return texture2D(cells,uv).r;
+}`
+const quadVertex=`varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,.99999,1.);}`
+const cellShader=`
+varying vec2 st;
+void main(){
+ vec2 p=st*5.;
+ float a=10.,b=10.,c=10.;
+ for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+  vec2 cell=floor(p)+vec2(float(i),float(j));
+  float k=dot(mod(cell,5.),vec2(1.,5.));
+  vec2 diff=p-cell-.5-vec2(.32*sin(k*13.91),.34*cos(k*8.51));
+  float d=dot(diff,diff);
+  c=min(c,max(b,d));b=min(b,max(a,d));a=min(a,d);
  }
- return field
-}
-function caustics(t,field){
- const wave=Array.from({length:4},(_,j)=>Float32Array.from({length:N},(_,i)=>sin(i*tau/N+t*[1,-2,2,-1][j])))
- for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-  const a=wave[0][(2*x+y)%N],b=wave[1][(3*y+N-x)%N],d=wave[2][(5*x+N*3-3*y)%N],e=wave[3][(x+5*y)%N]
-  const X=x+N+11*a-6*b+3*d+1.6*e,Y=y+N+4*a+9*b-2*d+3*e
-  const i=floor(X),j=floor(Y),u=X-i,v=Y-j
-  const l=i%N,r=(i+1)%N,p=(j%N)*N,q=((j+1)%N)*N
-  energy[y*N+x]=((1-u)*field[p+l]+u*field[p+r])*(1-v)+((1-u)*field[q+l]+u*field[q+r])*v
+ float edge=(sqrt(b)-sqrt(a))/(1.+.95*exp(-9.*(c-a)));
+ gl_FragColor=vec4(vec3(.84*exp(-324.*edge*edge)+.16*exp(-46.*edge*edge)),1.);
+}`
+const skyShader=ripples+`
+varying vec2 st;uniform float time,aspect;
+void main(){
+ float y=1.-st.y;
+ vec3 col=mix(vec3(.45,.87,.84),vec3(.114,.60,.67),smoothstep(-.05,.22,y));
+ col=mix(col,vec3(.034,.396,.53),smoothstep(.15,.49,y));
+ col=mix(col,vec3(.024,.17,.28),smoothstep(.44,1.,y));
+ if(aspect<1.&&y<.05)col+=.38*ribbons(vec2(st.x*(.92+4.6*y),.125+6.56*y),time*.393)*pow(1.-20.*y,2.);
+ gl_FragColor=vec4(col,1.);
+}`
+const shadowSpace=`
+uniform vec3 sun;
+vec2 projectLight(vec3 p){return (p.xz-p.y*sun.xz/sun.y+vec2(0.,13.))/vec2(42.,28.);}
+`
+const reefVertex=shadowSpace+`
+uniform float time,aspect;
+attribute vec4 pigment;attribute vec3 motion;
+varying vec3 point,dir;varying vec4 tone;
+void main(){
+ point=position;
+ point.x+=motion.x*sin(time*motion.z+motion.y);
+ dir=normal;tone=pigment;
+ float d=-point.z;
+ gl_Position=vec4(2.12*point.x/aspect,2.12*point.y+.18*d,.99*d-2.5,d);
+}`
+const reefShader=ripples+shadowSpace+`
+uniform sampler2D heights;uniform float time;
+varying vec3 point,dir;varying vec4 tone;
+void main(){
+ vec3 n=normalize(dir);
+ float kind=floor(tone.a*255.+.5);
+ float d=dot(n,sun);
+ if(kind==3.)d=abs(d);
+ vec2 shadowUV=.5+.5*projectLight(point);
+ float cover=0.;
+ for(int i=0;i<4;i++){
+  vec2 offset=vec2(float(i%2),float(i/2))-.5;
+  float roof=texture2D(heights,shadowUV+offset/1024.).r*20.-10.;
+  cover+=.25*smoothstep(.06,.33,roof-point.y);
  }
-}
-
-// Bake periodic refraction fields once per session. Interpolate for smooth playback.
-function lightAt(t){
- const frames=96
- if(!loop){
-  const field=lattice()
-  loop=new Uint8Array(frames*N*N)
-  for(let f=0;f<frames;f++){
-   caustics(tau*f/frames,field)
-   for(let j=0;j<energy.length;j++){
-    const left=j%N===0?j+N-1:j-1,right=(j+1)%N===0?j-N+1:j+1
-    const vertical=energy[(j+N)%energy.length]+energy[(j+energy.length-N)%energy.length]
-    loop[f*energy.length+j]=min(255,Math.round(energy[j]*36+(vertical+energy[left]+energy[right])*7))
+ d=max(0.,d)*(1.-.63*cover);
+ float band=.52+.16*d+.28*smoothstep(.22,.304,d)+.25*smoothstep(.7,.78,d);
+ if(kind==1.)band=.69+.26*d;
+ if(kind==3.)band*=1.13;
+ if(kind==4.)band=.49+.48*band;
+ vec3 rgb=tone.rgb*(vec3(band)+vec3(0.,0.,.14));
+ if(kind<1.5&&n.y>.27&&d>.18){
+  float glow=ribbons((point.xz-point.y*sun.xz/sun.y)/(kind==1.?5.9:3.65),time*.393);
+  rgb+=tone.rgb*max(0.,glow-.05)*d*n.y*(kind==1.?.85:1.);
+ }
+ gl_FragColor=vec4(mix(rgb,vec3(.02,.435,.56),clamp((-point.z-14.)*.056,.014,.97)),1.);
+}`
+const beamVertex=`
+attribute vec4 opening;attribute float phase;uniform float time,aspect;
+varying vec2 local;varying float strength;
+void main(){
+ float y=uv.y*opening.z;
+ float x=opening.x+opening.w*y+.017*sin(time*.3+phase);
+ x+=position.x*opening.y*min(1.,1./aspect)*(.52+.45*uv.y)*(1.+.13*sin(time*.42+phase));
+ local=vec2(position.x,uv.y);
+ strength=.135+.047*sin(time*.35+phase)+.024*cos(time*.67+phase*2.);
+ gl_Position=vec4(2.*x-1.,1.-2.*y,.46,1.);
+}`
+const beamFragment=`
+varying vec2 local;varying float strength;
+void main(){
+ float x=abs(local.x);
+ float a=(.76*(1.-smoothstep(.32,.51,x))+.24*exp(-4.*x*x))*pow(max(0.,1.-local.y),1.55);
+ gl_FragColor=vec4(.67,.93,.85,a*strength);
+}`
+const particleVertex=`
+attribute vec4 drift;uniform float time,aspect,resolution;
+varying float opacity,particle;
+void main(){
+ vec2 p=position.xy;
+ if(drift.x<0.){
+  p.y=fract(p.y+time*drift.y);p.x+=.018*sin(time+drift.z)/aspect;
+ }
+ gl_Position=vec4(p*2.-1.,.45,1.);
+ gl_PointSize=max(1.,position.z*resolution);
+ opacity=drift.w;particle=position.z;
+}`
+const particleFragment=`
+varying float opacity,particle;
+void main(){
+ vec2 p=gl_PointCoord*2.-1.;
+ p.y*=1.1;
+ float r=length(p);
+ if(r>1.)discard;
+ if(particle<.003){gl_FragColor=vec4(.79,1.,1.,.36);return;}
+ float rim=smoothstep(.42,.94,r);
+ vec3 c=mix(vec3(.03,.25,.35),vec3(.73,.98,1.),rim);
+ float gleam=1.-smoothstep(.11,.32,length((p+vec2(.3,.57))*vec2(1.,1.7)));
+ gl_FragColor=vec4(mix(c,vec3(1.),gleam),opacity*(.14+.63*rim+gleam)*(1.-smoothstep(.91,1.,r)));
+}`
+export function habitat(scene,renderer){
+ const target=new T.WebGLRenderTarget(512,512,{depthBuffer:false,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping})
+ const shadow=new T.WebGLRenderTarget(1024,1024)
+ const uniforms={time:{value:0},sun:{value:new T.Vector3(...direction())},aspect:{value:1},resolution:{value:1},cells:{value:target.texture},heights:{value:shadow.texture}}
+ const pass=new T.Scene(),camera=new T.Camera(),plane=new T.PlaneGeometry(2,2)
+ const generate=new T.ShaderMaterial({vertexShader:quadVertex,fragmentShader:cellShader,depthTest:false})
+ const light=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:uniforms.sun},vertexShader:shadowSpace+`
+  varying float h;void main(){h=.5+position.y/20.;gl_Position=vec4(projectLight(position),-position.y/10.,1.);}`,
+  fragmentShader:'varying float h;void main(){gl_FragColor=vec4(vec3(h),1.);}'})
+ function layer(g,vertexShader,fragmentShader,order,options={},Class=T.Mesh){
+  const mesh=new Class(g,new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,...options}))
+  mesh.renderOrder=order;mesh.frustumCulled=false;scene.add(mesh);return mesh
+ }
+ layer(plane,quadVertex,skyShader,-4,{depthWrite:false,depthTest:false})
+ const reef=layer(new T.BufferGeometry(),reefVertex,reefShader,-3,{side:T.DoubleSide})
+ const beams=new T.InstancedBufferGeometry().copy(plane)
+ const openings=[[.034,.028,.48],[.133,.084,.75],[.186,.017,.53],[.34,.226,.99],[.421,.038,.8],[.444,.012,.6],[.675,.064,.57],[.836,.158,.91],[.911,.026,.64],[.949,.046,.81]]
+ beams.instanceCount=openings.length
+ beams.setAttribute('opening',new T.InstancedBufferAttribute(new Float32Array(openings.flatMap(a=>[...a,-.205+.14*(a[0]-.5)])),4))
+ beams.setAttribute('phase',new T.InstancedBufferAttribute(new Float32Array(openings.map((_,i)=>i*2.399)),1))
+ layer(beams,beamVertex,beamFragment,1,{transparent:true,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,blending:T.AdditiveBlending})
+ const g=new T.BufferGeometry(),xyz=new T.BufferAttribute(new Float32Array(240*3),3),drift=new T.BufferAttribute(new Float32Array(240*4),4)
+ g.setAttribute('position',xyz);g.setAttribute('drift',drift)
+ layer(g,particleVertex,particleFragment,2,{transparent:true,depthWrite:false},T.Points)
+ let width,height,dirty=true
+ renderer.domElement.addEventListener('webglcontextrestored',()=>{dirty=true})
+ function bake(){
+  const mesh=new T.Mesh(plane,generate);mesh.frustumCulled=false;pass.add(mesh)
+  renderer.setRenderTarget(target);renderer.render(pass,camera)
+  mesh.geometry=reef.geometry;mesh.material=light
+  renderer.setRenderTarget(shadow);renderer.render(pass,camera)
+  renderer.setRenderTarget(null);pass.remove(mesh);dirty=false
+ }
+ return {
+  resize(w,h){
+   if(width===w&&height===h)return
+   width=w;height=h;uniforms.aspect.value=w/h
+   uniforms.resolution.value=renderer.domElement.height
+   reef.geometry.dispose();reef.geometry=geometry(w,h);dirty=true
+   for(let i=0;i<100;i++){
+    xyz.setXYZ(i,i*.382%1,i*.723%1,i%11?1.6/h:min(34/h,.023+.011*cos(i*3.7)))
+    drift.setXYZW(i,-1,i%11?.012+i%5*.006:.073+i%4*.015,i,1)
    }
+  },
+  draw(t,wake){
+   if(dirty)bake()
+   uniforms.time.value=t
+   let n=100
+   for(let i=wake.length-1;i>=0;i--){
+    const p=wake[i],age=t-p.t
+    if(age>=.91){wake.splice(i,1);continue}
+    if(n>=xyz.count)continue
+    xyz.setXYZ(n,.5+.1*(p.x+.05*sin(age*6+i))*height/width,.5+.1*(p.y+age*p.speed),2*p.r)
+    drift.setXYZW(n++,0,0,0,1-age/.91)
+   }
+   g.setDrawRange(0,n);xyz.needsUpdate=drift.needsUpdate=true
   }
  }
- const time=t*6,index=floor(time),blend=time-index
- const a=index%frames*energy.length,b=(index+1)%frames*energy.length
- for(let j=0;j<energy.length;j++)energy[j]=(loop[a+j]*(1-blend)+loop[b+j]*blend)/64
- return energy
 }

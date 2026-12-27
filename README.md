@@ -1,9 +1,9 @@
 # Reef Count
 
-Run npm ci and npm run build after editing game.js. Serve dist over HTTP. The checked-in build runs with no CDN. Three.js uses WebGL 2 when available, with a CPU triangle renderer for browsers without WebGL. The Fredoka font comes from the original app.
+Run `npm ci`, `node test.mjs` and `npm run build`. Serve `dist` over HTTP. The checked-in game requires WebGL 2 and has no CDN dependencies.
 
-Count the clownfish, then tap a number or press 1–9 or 0 for ten. A first-try answer earns one star. The note controls music and the speaker controls feedback. Both are saved locally. The reef score runs 2 minutes 54 seconds. Restart clears the score.
+Count the clownfish and tap a number or press 1–9 or 0 for ten. A first-try answer earns one star. The note controls music and the speaker controls feedback. Both are saved locally. Tap a fish to send it diagonally toward the farthest safe corner.
 
-This slice contains one species and habitat. Counts cycle through shuffled sets of ten. Test in portrait and landscape, including wrong answers, restart and automatic advance.
+The school uses one instanced mesh with perspective depth and shader-animated fins. The CPU builds geometry and places colonies on rock surfaces when the viewport changes. WebGL draws the scene, including the ocean, light, particles and wake. The first frame after setup or context restoration generates two GPU textures for sunlight and caustics.
 
-Run node test.mjs for projection and lighting tests. ocean.js rasterizes 3D surfaces into depth, normal and material buffers at viewport changes. current.js bakes fixed lighting and shadows at scene creation, animates caustics and renders swaying grass in a Web Worker. The main thread uses the same renderer if workers are unavailable. There are no background image assets.
+Run `node profile.mjs` to measure reef geometry construction and triangle counts. The in-game FPS counter covers the entire frame. Test on a physical phone in portrait and landscape to assess sustained performance.
