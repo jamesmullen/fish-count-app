@@ -392,7 +392,7 @@ function animate(ms){
  frames++
  const elapsed=ms-since
  if(elapsed>=1000){
-  fps.textContent=Math.round(frames*1000/elapsed)+' FPS · WebGL 2'
+  fps.textContent=Math.round(frames*1000/elapsed)+' FPS'
   frames=0;since=ms
  }
 }
