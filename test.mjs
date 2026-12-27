@@ -34,6 +34,10 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
  assert(Math.abs(unit.x*w-unit.y*h)<1e-6)
  const slots=places(w,h,top,bottom,n)
  assert.equal(slots.length,n)
+ for(let i=1;i<slots.length;i++){
+  const a=slots[i-1],b=slots[i]
+  if(a.y===b.y)assert(Math.abs((b.x-b.range)-(a.x+a.range)-2.5*a.size)<1e-6)
+ }
  const rx=1.81,ry=.96
  assert.equal(new Set(slots.map(f=>f.z)).size,n)
  assert.equal(new Set(slots.map(f=>f.size)).size,1)
@@ -115,6 +119,9 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
     const at=(boundary*Math.PI-f.phase)/f.speed
     assert(patrol(f,at-.001).distanceTo(patrol(f,at+.001))<.01)
    }
+   const mid=-f.phase/f.speed
+   swim(f,mid,1)
+   assert(Math.abs(f.root.rotation.z)<.055)
    const before=patrol(f,turn-.45),after=patrol(f,turn+.45)
    assert(before.z-after.z>f.size*.1)
    assert(Math.abs(before.x-after.x)<1e-5)

@@ -151,7 +151,12 @@ function places(width,height,upper,lower,total){
  for(let j=0;j<n;j++){
  // One scale and one mesh. Depth alone determines apparent size.
  const z=-7*((result.length*.61803399+.08)%1)
- result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,x:dx*(j+.5-n/2),y:5-upper/unit-dy*(row+.5),range:dx*.5-1.77*size})}
+ // Extend only the ends facing another fish. Keep the outer screen clearance.
+ const left=dx*(j-n/2)+(j===0?1.77:1.25)*size
+ const right=dx*(j+1-n/2)-(j===n-1?1.77:1.25)*size
+ result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,
+  x:(left+right)/2,y:5-upper/unit-dy*(row+.5),range:(right-left)/2})
+ }
  }
  return result
 }
@@ -203,7 +208,7 @@ function patrol(f,t){
   const angle=Math.PI*v*(slope+(1-slope)*v*(3-2*v))
   x=straight+r*sin(angle);z=r*cos(angle)
  }
- return new T.Vector3(f.x+sign*x,f.y+f.size*(.10*sign*z/r+.085*sin(phase*2)),f.z+sign*z)
+ return new T.Vector3(f.x+sign*x,f.y+f.size*(.055*sign*z/r+.036*sin(phase*2)),f.z+sign*z)
 }
 function joinPhase(f,corner,arrival){
  // Enter on the closest part of the straight, already facing into the lane.
@@ -293,8 +298,9 @@ function swim(f,t,dt){
  const desired=Math.atan2(-path.z,path.x)
  const wrap=a=>Math.atan2(sin(a),cos(a))
  const yaw=f.root.rotation.y+wrap(desired-f.root.rotation.y)*(1-Math.exp(-dt*19))
- const pitch=Math.atan2(path.y,Math.hypot(path.x,path.z))
- f.root.rotation.set(.08*sin(t*2+f.phase),yaw,T.MathUtils.lerp(f.root.rotation.z,pitch,1-Math.exp(-dt*17)),'YZX')
+ const slope=Math.atan2(path.y,Math.hypot(path.x,path.z))
+ const pitch=f.trip?slope:.05*Math.tanh(13*slope)
+ f.root.rotation.set(.04*sin(t*2+f.phase),yaw,T.MathUtils.lerp(f.root.rotation.z,pitch,1-Math.exp(-dt*17)),'YZX')
  f.forward.copy(path)
  const bend=T.MathUtils.clamp(wrap(Math.atan2(-ahead.z,ahead.x)-yaw)*.55,-.72,.72)
  f.bend=T.MathUtils.lerp(f.bend,bend,1-Math.exp(-dt*14))
