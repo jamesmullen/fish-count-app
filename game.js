@@ -28,8 +28,8 @@ const waterTime={value:0}
 const sun=new T.Vector3(...direction())
 function makeFish(){
  const positions=[],indices=[],parts=[]
- function add(x,y,z,id,r=0,ray=0,radius=0){
-  positions.push(x,y,z);parts.push(id,r,ray,radius)
+ function add(x,y,z,id,r=0,ray=0){
+  positions.push(x,y,z);parts.push(id,r,ray)
  }
  // Elliptical rings compress toward the nose. The seam shares vertices.
  const profile=[[-1,.028],[-.96,.115],[-.85,.145],[-.75,.19],[-.65,.268],[-.54,.346],[-.39,.426],[-.24,.47],[0,.503],[.18,.508],[.35,.493],[.49,.457],[.64,.399],[.76,.337],[.85,.28],[.93,.213],[.97,.153],[.994,.09],[1.005,.022]]
@@ -56,7 +56,7 @@ function makeFish(){
    for(const f of [.01,.58,1]){
     const x=origin[0]+f*(tip.x-origin[0]),y=origin[1]+f*(tip.y-origin[1])
     const n=positions.length/3
-    add(x,y,.03*sin(f*PI),id,f/edge,rays*i/steps,f)
+    add(x,y,.03*sin(f*PI),id,f/edge,rays*i/steps)
     if(i&&f!==.01)indices.push(n-4,n-1,n,n-4,n,n-3)
    }
   }
@@ -71,14 +71,14 @@ function makeFish(){
  fin(-3,[.04,.06],[[-.24,.02],[-.26,-.15],[-.16,-.298],[-.025,-.276],[.109,-.078],[.105,.06]],10,.82)
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
- g.setAttribute('part',new T.Float32BufferAttribute(parts,4))
+ g.setAttribute('part',new T.Float32BufferAttribute(parts,3))
  g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(10),1))
  g.setIndex(indices);g.computeVertexNormals()
  g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(10),1))
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:{value:sun},time:waterTime},
  vertexShader:`
- attribute vec4 part;attribute float beat,bend;
- varying vec3 n,p,viewDir;varying vec4 fin;varying float haze;
+ attribute vec3 part;attribute float beat,bend;
+ varying vec3 n,p,fin;varying float haze;
  void main(){
   vec3 q=position,N=normal;fin=part;
   float angle=0.;
@@ -97,57 +97,34 @@ function makeFish(){
   N.xz=mat2(cos(curve),-sin(curve),sin(curve),cos(curve))*N.xz;
   n=normalMatrix*mat3(instanceMatrix)*N;
   haze=clamp(-instanceMatrix[3].z/8.,0.,1.);
-  vec4 eyeSpace=modelViewMatrix*instanceMatrix*vec4(q,1.);
-  viewDir=-eyeSpace.xyz;
-  gl_Position=projectionMatrix*eyeSpace;
+  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q,1.);
  }`,
  fragmentShader:`
  uniform vec3 sun;uniform float time;
- varying vec3 n,p,viewDir;varying vec4 fin;varying float haze;
+ varying vec3 n,p,fin;varying float haze;
  void main(){
   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
-  vec3 V=normalize(viewDir);
-  vec3 H=normalize(V+sun);
-  float d=dot(N,sun);
-  vec3 c=vec3(1.,.19,.006),shine=vec3(0.);
-  float pearl=0.;
+  vec3 c=vec3(1.,.19,.006);
   if(abs(fin.x)<.5){
    float stripe=min(min(abs(p.x-.48+.085*p.y-.89*p.y*p.y)-.102,abs(p.x+.238-.107*exp(-26.*p.y*p.y))-.132),abs(p.x+.824)-.092);
    float aa=clamp(fwidth(stripe)*.55,.002,.022);
    c=mix(vec3(.015,.012,.029),c,smoothstep(.032-aa,.032+aa,stripe));
-   pearl=1.-smoothstep(-aa,aa,stripe);
-   c=mix(c,vec3(.98,.94,1.),pearl);
-   // Stretch the reflection along the back and soften it at small sizes.
-   float facing=max(0.,dot(N,H));
-   float lobe=N.y-H.y;
-   float width=.055+min(.135,fwidth(lobe)*.48);
-   float line=(1.-smoothstep(.0,width,abs(lobe)))*smoothstep(.69,.995,facing);
-   shine=vec3(1.,.68,.25)*(.22*pow(facing,18.)+.72*line);
-   float fresnel=pow(1.-clamp(dot(N,V),0.,1.),3.);
-   shine+=vec3(.26,.66,.78)*fresnel*smoothstep(.05,.84,d);
+   c=mix(c,vec3(.92,.96,1.),1.-smoothstep(-aa,aa,stripe));
    vec2 eye=p.xy-vec2(.738,.126);
    float r=length(eye),e=clamp(fwidth(r)*.5,.003,.02);
    c=mix(c,vec3(.43,.096,.009),1.-smoothstep(.082-e,.082+e,r));
    c=mix(c,vec3(.006,.005,.016),1.-smoothstep(.057-e,.057+e,r));
-   shine*=smoothstep(.078,.10,r);
-   shine+=vec3(1.12,1.07,.99)*(1.-smoothstep(.004,.022+e,length(eye-vec2(.018,.025))));
+   c+=vec3(1.)*(1.-smoothstep(.009,.024,length(eye-vec2(.017,.023))));
    float lip=abs(p.y-.003-.105*(p.x-.99));
    c=mix(c,vec3(.19,.02,.005),smoothstep(.918,.963,p.x)*(1.-smoothstep(.004,.016,lip)));
   }else{
-   // Filter the fin rays when their spacing falls below a pixel.
-   float rib=cos(fin.z*6.283)*(1.-smoothstep(.28,.8,fwidth(fin.z)));
-   float edge=smoothstep(.972,1.028,fin.y);
-   c=mix(vec3(1.,.224,.009)*(.92+.13*rib),vec3(.016,.012,.027),edge);
-   float rim=smoothstep(.965-min(.085,fwidth(fin.w)*.57),1.,fin.w);
-   float top=smoothstep(-.32,.56,p.y);
-   shine=vec3(.24,.76,.9)*rim*(.09+.86*top);
-   float gleam=smoothstep(.25,.97,dot(N,H))*(.24+.76*top);
-   shine+=vec3(.56,.32,.055)*gleam*(.24+.76*max(0.,rib))*(1.-edge);
+   float rib=.91+.09*cos(fin.z*6.283);
+   c=mix(vec3(.96,.205,.012)*rib,vec3(.016,.012,.027),smoothstep(.975,1.025,fin.y));
   }
-  float lit=smoothstep(-.09,-.025,d);
-  c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*(.95+.05*sin(p.x*4.+time*1.9+p.y*2.));
-  c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),lit);
-  c+=pearl*(1.-lit)*vec3(.073,.064,.19)+shine;
+  float d=dot(N,sun);
+  c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*(.92+.08*sin(p.x*4.+time*1.9+p.y*2.));
+  c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
+  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(max(0.,1.-abs(N.z)),3.);
   gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.086*haze),1.);
   #include <colorspace_fragment>
  }`})
