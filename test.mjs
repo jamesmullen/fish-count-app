@@ -52,47 +52,69 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
  }
 }
 console.log('120 projected layouts passed')
-const checkTap=new Function('assert',`
-const {sin,cos,PI,random}=Math,wake=[]
-for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932]]){
-let callback,heard=0
-function dartSound(z){assert(z<=0&&z>=-7);heard++}
-const window={addEventListener(_,fn){callback=fn}}
-const performance={now:()=>2000}
-${part('function places','function project')}
-${part("window.addEventListener('pointerdown'",'let previous=')}
-for(let countTest=1;countTest<=10;countTest++){
- const schoolTest=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.57,countTest)
- school=schoolTest;count=countTest
- for(const f of school)f.root={position:{x:f.x,y:f.y},rotation:{y:0}}
- for(const f of school){
- callback({target:{closest:()=>false},clientX:innerWidth/2+f.x*innerHeight/10,clientY:innerHeight/2-f.y*innerHeight/10})
- assert.equal(heard,1);heard=0
- assert(f.burst===2000)
- assert((f.to-f.x)*f.x<=0)
- assert((f.toY-f.y)*(f.y-(f.upper+f.lower)/2)<=0)
- f.phase=0
- for(let step=0;step<=140;step++){
-  f.root.position.x=f.x;f.root.position.y=f.y
-  escapeFish(f,step/60,step/60)
-  assert(Math.abs(f.root.position.x)+1.7*f.size*20/(20-f.z)<5*innerWidth/innerHeight)
-  assert(f.root.position.y>f.lower&&f.root.position.y<f.upper)
-  if(step===36){
-   assert(Math.abs(f.root.position.x-f.to)<1e-6)
-   assert(Math.abs(f.root.position.y-f.toY)<1e-6)
+const checkTap=new Function('T','assert','places',`
+const {sin,cos,PI,random}=Math
+for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],[844,390]]){
+ let callback,heard=0,school,count,clock
+ const wake=[]
+ function dartSound(z){assert(z<=0&&z>=-7);heard++}
+ const window={addEventListener(_,fn){callback=fn}}
+ const performance={now:()=>clock*1000}
+ ${part('function patrol','let previous=')}
+ const key=f=>[f.x,f.y].join(',')
+ function tap(f){
+  const p=f.root.position
+  callback({target:{closest:()=>false},clientX:innerWidth/2+p.x*innerHeight/10,clientY:innerHeight/2-p.y*innerHeight/10})
+ }
+ for(count=1;count<=10;count++){
+  for(let index=0;index<count;index++){
+   clock=2;wake.length=0;heard=0
+   school=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.57,count)
+   const slots=school.map(key).sort()
+   school.forEach((f,i)=>{
+    Object.assign(f,{root:new T.Object3D(),lower:-2.8,phase:i*4.31+.32,speed:.5,bend:0,beat:0,forward:new T.Vector3()})
+    swim(f,clock,1)
+   })
+   const f=school[index],original=slot(f),maxDistance=Math.max(...school.map(g=>distance(g,f)))
+   const atTap=f.root.position.clone()
+   tap(f)
+   assert.equal(heard,1)
+   assert.equal(distance(f,original),maxDistance)
+   assert.deepEqual(school.map(key).sort(),slots)
+   assert(pointAt(f,clock).distanceTo(atTap)<1e-6)
+   const corner=f.trip.outbound.v3
+   assert((corner.x-atTap.x)*atTap.x<=0)
+   assert((corner.y-atTap.y)*(atTap.y-(f.upper+f.lower)/2)<=0)
+   for(let i=1;i<=160;i++){
+    clock=2+i/60
+    for(const g of school){
+     swim(g,clock,1/60)
+     const p=g.root.position,k=g.size*20/(20-p.z)
+     assert(Math.abs(p.x)+1.66*k<5*innerWidth/innerHeight)
+     assert(p.y+.84*k<g.upper&&p.y-.84*k>g.lower)
+     assert(Number.isFinite(g.bend))
+    }
+   }
+   assert(school.every(g=>!g.trip))
+   assert(f.root.position.distanceTo(patrol(f,clock))<1e-6)
+   assert(wake.length>=6&&wake.every(p=>p.r>=.004&&p.r<=.011))
+   for(let i=0;i<6;i++){
+    tap(school[(i+index)%count])
+    clock+=.26
+    for(const g of school)swim(g,clock,.06)
+    assert.deepEqual(school.map(key).sort(),slots)
+   }
+   const turn=(Math.PI/2-f.phase)/f.speed
+   f.trip=null
+   const before=patrol(f,turn-.45),after=patrol(f,turn+.45)
+   assert(before.z-after.z>f.size*.1)
+   assert(Math.abs(before.x-after.x)<1e-5)
   }
  }
- assert.equal(f.burst,undefined)
- assert(Math.abs(f.root.position.x-f.x)<1e-6)
- assert(wake.length>=6&&wake.every(p=>p.r>=.004&&p.r<=.011))
- wake.length=0
- }
 }
-}
-`.replace('const window=', 'let school,count;const window='))
-checkTap(assert)
-console.log('220 tap targets passed')
-
+`)
+checkTap(T,assert,places)
+console.log('275 farthest-slot escapes, repeated taps and curved turns passed')
 // Check the tap envelope and mute path independently from background music.
 const soundTest=new Function('assert','saved',`
  const localStorage={getItem:key=>key==='reef.sound'?saved:null}

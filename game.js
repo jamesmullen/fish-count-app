@@ -74,9 +74,10 @@ function makeFish(){
  g.setAttribute('part',new T.Float32BufferAttribute(parts,3))
  g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(10),1))
  g.setIndex(indices);g.computeVertexNormals()
+ g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(10),1))
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:{value:sun},time:waterTime},
  vertexShader:`
- attribute vec3 part;attribute float beat;
+ attribute vec3 part;attribute float beat,bend;
  varying vec3 n,p,fin;varying float haze;
  void main(){
   vec3 q=position,N=normal;fin=part;
@@ -88,7 +89,13 @@ function makeFish(){
   if(part.x==1.)q.x-=.88;
   if(abs(part.x)==2.)q+=vec3(.30,-.068,.328*sign(part.x));
   if(abs(part.x)==3.)q+=vec3(.30,-.31,.116*sign(part.x));
-  p=q;n=normalMatrix*mat3(instanceMatrix)*N;
+  p=q;
+  // Bend around the spine, keeping markings in the undeformed coordinates.
+  float curve=bend*q.x;
+  float mid=.5*curve;
+  q.xz=mat2(cos(mid),-sin(mid),sin(mid),cos(mid))*q.xz;
+  N.xz=mat2(cos(curve),-sin(curve),sin(curve),cos(curve))*N.xz;
+  n=normalMatrix*mat3(instanceMatrix)*N;
   haze=clamp(-instanceMatrix[3].z/8.,0.,1.);
   gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q,1.);
  }`,
@@ -160,83 +167,157 @@ function layout(){
  const slots=places(innerWidth,innerHeight,upper,innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*.57)):lower,count)
  wake.length=0
  for(let i=0;i<count;i++){
-  Object.assign(school[i],slots[i],{lower:5-10*lower/innerHeight,burst:undefined,heading:undefined})
+  Object.assign(school[i],slots[i],{
+   lower:5-10*lower/innerHeight,trip:null,phase:i*4.31+.32,
+   speed:Math.min(.75,1.65*slots[i].size/slots[i].range)+i*.008,
+   forward:new T.Vector3(),bend:0,beat:i*7
+  })
+  const f=school[i],t=performance.now()*.001
+  f.root.position.copy(patrol(f,t))
+  f.forward.copy(patrol(f,t+.01)).sub(f.root.position).normalize()
+  f.root.rotation.set(0,Math.atan2(-f.forward.z,f.forward.x),0,'YZX')
  }
 }
 window.onresize=layout
+// A slot is an anchor, not a fish identity. A closed oval in X/Z gives
+// each turn a swimming radius even where horizontal screen speed is zero.
+function patrol(f,t){
+ // Constant-speed straights and tangent semicircles prevent a pause
+ // at the ends of long lanes. Each arc travels pi times its radius.
+ const r=Math.min(.86*f.range,1.08*f.size)
+ const straight=f.range-r,half=2*straight+Math.PI*r
+ const phase=f.phase+t*f.speed
+ const leg=Math.floor(phase/Math.PI)
+ const sign=leg%2===0?1:-1
+ const d=(phase/Math.PI-leg)*half
+ let x,z
+ if(d<straight){x=d;z=r}
+ else if(d>half-straight){x=half-d;z=-r}
+ else{
+  const angle=(d-straight)/r
+  x=straight+r*sin(angle);z=r*cos(angle)
+ }
+ return new T.Vector3(f.x+sign*x,f.y+f.size*(.13*sign*z/r+.065*sin(phase*2)),f.z+sign*z)
+}
+function slot(f){return {x:f.x,y:f.y,range:f.range}}
+function distance(a,b){return Math.hypot(b.x-a.x,b.y-a.y)}
+function assignDestination(hit,group){
+ const origin=slot(hit)
+ const target=group.reduce((a,b)=>distance(origin,a)>distance(origin,b)?a:b)
+ if(target===hit)return [hit]
+ // Move the vacancy towards the destination using nearby fish along
+ // the route. Each assignment consumes one slot and frees exactly one.
+ const chain=[hit]
+ let last=hit
+ while(last!==target){
+  let next=target
+  const remaining=distance(last,target)
+  for(const f of group){
+   if(distance(f,target)>=remaining||distance(last,f)>=distance(last,next))continue
+   if(distance(last,f)+distance(f,target)<=remaining*1.24)next=f
+  }
+  chain.push(next);last=next
+ }
+ const destination=slot(target)
+ for(let i=chain.length-1;i>0;i--)Object.assign(chain[i],slot(chain[i-1]))
+ Object.assign(hit,destination)
+ return chain
+}
+function plan(f,t,dart){
+ const start=f.root.position.clone()
+ const side=5*innerWidth/innerHeight
+ const radius=f.size*20/(20-start.z)
+ const xLimit=side-1.94*radius
+ const upper=f.upper-1.85*radius,lower=f.lower+1.85*radius
+ const target=new T.Vector3(start.x>0?-xLimit:xLimit,start.y>(upper+lower)*.5?lower:upper,f.z)
+ // Use a shared tangent on both sides of the corner. The fish banks
+ // through it in depth instead of stopping to rotate at the waypoint.
+ const outward=target.clone().sub(start).normalize()
+ const tangent=new T.Vector3(-outward.y*.23,outward.x*.23,start.z< -3?1:-1).normalize()
+ const corner=tangent.multiplyScalar(.92*f.size)
+ const duration=dart?2.4:Math.min(2.05,1.1+.13*distance(start,f))
+ const split=dart?.87:0
+ const end=patrol(f,t+duration)
+ const arrival=patrol(f,t+duration+.01).sub(end).multiplyScalar((duration-split)/.03)
+ const lead=f.forward.clone().multiplyScalar(1.12*f.size)
+ const control=start.clone().add(lead)
+ // When reversing, lead into the diagonal on an arc rather than
+ // doubling back over the incoming tangent.
+ if(f.forward.dot(outward)<-.15)control.z+=Math.sign(-start.z-.4)*1.55*f.size
+ // Keep outward pointing handles inside the water when tapping mid-turn.
+ control.x=T.MathUtils.clamp(control.x,-side+1.8*radius,side-1.8*radius)
+ control.y=T.MathUtils.clamp(control.y,f.lower+1.07*radius,f.upper-1.07*radius)
+ const outbound=dart?new T.CubicBezierCurve3(start,control,target.clone().sub(corner),target):null
+ const entry=dart?target.clone().addScaledVector(corner,(duration-split)/split):control
+ // Give a fish changing rows some clearance from its neighbours.
+ if(!dart)entry.z+=f.size*(f.z< -3?1:-1)
+ const inbound=new T.CubicBezierCurve3(dart?target:start,entry,end.clone().sub(arrival),end)
+ f.trip={t,split,duration,outbound,inbound,nextPuff:.1}
+}
+function pointAt(f,t){
+ const m=f.trip
+ if(!m||t>=m.t+m.duration)return patrol(f,t)
+ const age=Math.max(0,t-m.t)
+ if(age<m.split)return m.outbound.getPoint(age/m.split)
+ return m.inbound.getPoint((age-m.split)/(m.duration-m.split))
+}
+function swim(f,t,dt){
+ const m=f.trip,age=m?t-m.t:Infinity
+ if(m&&age>=m.duration)f.trip=null
+ const p=f.root.position
+ p.copy(pointAt(f,t))
+ // Look ahead along the curve. The snout anticipates the heading,
+ // while the trunk eases into the turn and the tail trails behind.
+ const path=pointAt(f,t+.06).sub(pointAt(f,t-.045)).normalize()
+ const ahead=pointAt(f,t+.24).sub(pointAt(f,t+.06)).normalize()
+ const desired=Math.atan2(-path.z,path.x)
+ const wrap=a=>Math.atan2(sin(a),cos(a))
+ const yaw=f.root.rotation.y+wrap(desired-f.root.rotation.y)*(1-Math.exp(-dt*19))
+ const pitch=Math.atan2(path.y,Math.hypot(path.x,path.z))
+ f.root.rotation.set(.08*sin(t*2+f.phase),yaw,T.MathUtils.lerp(f.root.rotation.z,pitch,1-Math.exp(-dt*17)),'YZX')
+ f.forward.copy(path)
+ const bend=T.MathUtils.clamp(wrap(Math.atan2(-ahead.z,ahead.x)-yaw)*.55,-.72,.72)
+ f.bend=T.MathUtils.lerp(f.bend,bend,1-Math.exp(-dt*14))
+ if(m&&age>=m.nextPuff&&age<m.split){
+  m.nextPuff=age+.039
+  const offset=1.29*f.size*20/(20-p.z)
+  wake.push({x:p.x-path.x*offset,y:p.y-path.y*offset+f.size*(random()-.5)*.32,
+   t,r:.004+random()*.007,speed:.38+.55*random()})
+ }
+ f.beat+=dt*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
+}
 window.addEventListener('pointerdown',event=>{
  if(event.target.closest('button,header,footer'))return
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
- const hit=school.slice(0,count).sort((a,b)=>b.z-a.z).find(f=>{
-  const p=f.root.position,k=f.size*20/(20-f.z)
+ const group=school.slice(0,count)
+ const hit=group.slice().sort((a,b)=>b.root.position.z-a.root.position.z).find(f=>{
+  const p=f.root.position,k=f.size*20/(20-p.z)
   const minRadius=22*10/innerHeight
   return ((x-p.x)/Math.max(minRadius,k*1.51+.09))**2+((y-p.y)/Math.max(minRadius,k*.64+.09))**2<=1
  })
  if(!hit)return
- const start=hit.root.position
- const radius=hit.size*20/(20-hit.z)
- const limit=5*innerWidth/innerHeight-1.98*radius
- const margin=1.86*radius
- hit.dir=start.x>0?-1:1
- hit.from=start.x;hit.fromY=start.y
- hit.to=hit.dir*limit
- hit.toY=start.y>(hit.upper+hit.lower)/2?hit.lower+margin:hit.upper-margin
- hit.yaw=hit.root.rotation.y
- hit.burst=performance.now()
- hit.nextPuff=.12
+ const t=performance.now()*.001
+ for(const f of assignDestination(hit,group))plan(f,t,f===hit)
  dartSound(hit.z)
 })
-function escapeFish(f,age,t){
- const p=f.root.position,home=p.x,homeY=p.y
- const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)}
- const out=ease((age-.065)/.52),back=ease((age-.65)/1.65)
- const end=f.from+(f.to-f.from)*out
- p.x=end+(home-end)*back
- const endY=f.fromY+(f.toY-f.fromY)*out
- p.y=endY+(homeY-endY)*back
- const tilt=Math.atan2(f.toY-f.fromY,Math.abs(f.to-f.from))
- f.pitch=tilt*f.dir*(1-back)*ease(age/.22)
- const returning=Math.tanh((home-f.to)/f.size*2)
- const turn=ease((age-.49)/.31),settle=ease((age-1.92)/.38)
- const facing=f.dir+(returning-f.dir)*turn
- f.heading=-PI/2+1.43*(facing*(1-settle)+Math.tanh(5*cos(f.phase))*settle)
- if(age>=f.nextPuff&&age<.59){
-  f.nextPuff=age+.039
-  const offset=1.29*f.size*20/(20-f.z)
-  wake.push({x:p.x-f.dir*offset*cos(tilt),y:p.y-offset*sin(tilt)+f.size*(random()-.5)*.32,
-   t,r:.004+random()*.007,speed:.38+.55*random()})
- }
- if(back===1)f.burst=f.heading=undefined
-}
 let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
  let t=ms*.001;waterTime.value=t;reef.draw(t,wake)
- school.slice(0,count).forEach(({root,x,y,range,size},i)=>{
- const f=school[i],speed=Math.min(.48,.95*size/range)+i*.008
- f.phase??=i*4.31+.32
- const elapsed=Math.max(0,ms-(f.burst??-5000))*.001
- const rush=Math.exp(-elapsed*4.8)
- f.phase+=dt*speed
- const phase=f.phase,beat=t*6+i*7+4*PI*(1-rush)
- root.position.set(x+range*sin(phase),y+size*.126*sin(phase*2+i),school[i].z??1)
- if(school[i].burst!=null)escapeFish(school[i],elapsed,t)
- const yaw=school[i].heading??(-PI/2+1.43*Math.tanh(5*cos(phase))+.075*sin(beat))
- root.rotation.y=yaw+((school[i]?.yaw??yaw)-yaw)*Math.max(0,1-((ms-(school[i]?.burst??-5000))/155))
- root.rotation.order="ZYX"
- root.rotation.z=.09*cos(phase*2+i)
- root.rotation.x=.1*sin(phase)
- if(f.burst!=null)root.rotation.z=f.pitch
+ school.slice(0,count).forEach((f,i)=>{
+ const {root,size}=f
+ swim(f,t,dt)
  root.scale.setScalar(size*Math.min(1,Math.max(.1,(ms-started)/390+.15)))
  root.updateMatrix()
  // Unproject the centre only. The mesh itself is never scaled by depth.
- const depthFactor=(20-f.z)/20
+ const depthFactor=(20-root.position.z)/20
  root.matrix.elements[12]*=depthFactor
  root.matrix.elements[13]*=depthFactor
  fish.setMatrixAt(i,root.matrix)
- fish.geometry.attributes.beat.setX(i,beat)
+ fish.geometry.attributes.beat.setX(i,f.beat)
+ fish.geometry.attributes.bend.setX(i,f.bend)
  })
- fish.count=count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true
+ fish.count=count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true;fish.geometry.attributes.bend.needsUpdate=true
  renderer.render(scene,camera)
  frames++
  const elapsed=ms-since
@@ -324,7 +405,6 @@ $('#sound').onclick=()=>{
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
 function round(){
- for(const f of school)f.burst=undefined
  clearTimeout(timer);done=miss=false;started=performance.now()
  if(!bag.length){
  bag=Array.from({length:10},(_,i)=>i+1)
