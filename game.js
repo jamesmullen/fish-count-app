@@ -1,3 +1,5 @@
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import modelBytes from './Ocellaris.glb'
 import * as T from 'three'
 import {habitat,direction,shafts} from './ocean.js'
 const $=s=>document.querySelector(s), {sin,cos,PI,random}=Math
@@ -5,6 +7,7 @@ const $=s=>document.querySelector(s), {sin,cos,PI,random}=Math
 // coordinates are unprojected at each fish's depth before rendering.
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(2*Math.atan(.25)*180/PI,1,16,60)
 camera.position.z=20
+const {scene:ocellaris}=await new GLTFLoader().parseAsync(modelBytes.buffer,'')
 const renderer=createRenderer()
 function createRenderer(){
  const canvas=document.createElement('canvas')
@@ -27,68 +30,48 @@ let frames=0,since=performance.now()
 const waterTime={value:0}
 const sun=new T.Vector3(...direction())
 function makeFish(){
- const positions=[],indices=[],parts=[]
- function add(x,y,z,id,r=0,ray=0){
-  positions.push(x,y,z);parts.push(id,r,ray)
- }
- // Elliptical rings compress toward the nose. The seam shares vertices.
- const profile=[[-1,.028],[-.96,.115],[-.85,.145],[-.75,.19],[-.65,.268],[-.54,.346],[-.39,.426],[-.24,.47],[0,.503],[.18,.508],[.35,.493],[.49,.457],[.64,.399],[.76,.337],[.85,.28],[.93,.213],[.97,.153],[.994,.09],[1.005,.022]]
- const sides=18
- for(let j=0;j<profile.length;j++){
-  const [x,r]=profile[j]
-  for(let k=0;k<sides;k++){
-   const a=k*2*PI/sides
-   add(x,cos(a)*r+.018*((x+1)/2)**5,sin(a)*r*.64,0)
-   if(j){
-    const i=j*sides+k,l=j*sides+(k+1)%sides
-    indices.push(i-sides,l-sides,i,i,l-sides,l)
-   }
+ // Flatten the approved GLB into body space. Preserve authored fin pivots,
+ // hard colour seams and transformed normals without per-material draws.
+ const positions=[],normals=[],pigments=[],joints=[],indices=[]
+ const body=ocellaris.children[0]
+ body.updateMatrixWorld(true)
+ const inverse=body.matrixWorld.clone().invert()
+ ocellaris.traverse(node=>{
+  if(!node.isMesh)return
+  const geom=node.geometry.clone().applyMatrix4(new T.Matrix4().multiplyMatrices(inverse,node.matrixWorld))
+  const pivot=node.parent.position,name=node.parent.name
+  const joint=name==='Caudal'?1:name.startsWith('Pectoral')?2:name.startsWith('Pelvic')?3:0
+  const offset=positions.length/3
+  for(const index of geom.index.array)indices.push(offset+index)
+  const {position,normal}=geom.attributes
+  for(let i=0;i<position.count;i++){
+   positions.push(position.getX(i),position.getY(i),position.getZ(i))
+   normals.push(normal.getX(i),normal.getY(i),normal.getZ(i))
+   const {r,g,b}=node.material.color
+   pigments.push(r,g,b)
+   joints.push(pivot.x,pivot.z,joint)
   }
- }
- const end=(profile.length-1)*sides
- for(let k=1;k<sides-1;k++)indices.push(0,k+1,k,end,end+k,end+k+1)
- // Shape each membrane once. The GPU shades the rays and bends the fins.
- function fin(id,origin,outline,rays,edge=.84){
-  const curve=new T.CatmullRomCurve3(outline.map(([x,y])=>new T.Vector3(x,y,0)))
-  const steps=Math.ceil(rays*.9)
-  for(let i=0;i<=steps;i++){
-   const tip=curve.getPoint(i/steps)
-   for(const f of [.01,.58,1]){
-    const x=origin[0]+f*(tip.x-origin[0]),y=origin[1]+f*(tip.y-origin[1])
-    const n=positions.length/3
-    add(x,y,.03*sin(f*PI),id,f/edge,rays*i/steps)
-    if(i&&f!==.01)indices.push(n-4,n-1,n,n-4,n,n-3)
-   }
-  }
- }
- fin(1,[.13,0],[[.06,-.132],[-.33,-.33],[-.55,-.343],[-.66,-.149],[-.66,.16],[-.54,.35],[-.34,.33],[.05,.13]],20,.82)
- fin(4,[.16,.25],[[.41,.34],[.31,.628],[.09,.695],[-.084,.65],[-.205,.46],[-.28,.35]],12,.9)
- fin(4,[-.48,.21],[[-.24,.34],[-.43,.49],[-.63,.48],[-.79,.37],[-.77,.17],[-.66,.12]],15)
- fin(4,[-.46,-.19],[[-.69,-.11],[-.75,-.32],[-.61,-.53],[-.36,-.54],[-.18,-.32]],13)
- fin(2,[0,0],[[.01,-.04],[-.225,-.29],[-.41,-.239],[-.463,-.02],[-.394,.153],[-.22,.18],[.015,.028]],15)
- fin(-2,[0,0],[[.01,-.04],[-.225,-.29],[-.41,-.239],[-.463,-.02],[-.394,.153],[-.22,.18],[.015,.028]],15)
- fin(3,[.04,.06],[[-.24,.02],[-.26,-.15],[-.16,-.298],[-.025,-.276],[.109,-.078],[.105,.06]],10,.82)
- fin(-3,[.04,.06],[[-.24,.02],[-.26,-.15],[-.16,-.298],[-.025,-.276],[.109,-.078],[.105,.06]],10,.82)
+  geom.dispose()
+ })
  const g=new T.BufferGeometry()
- g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
- g.setAttribute('part',new T.Float32BufferAttribute(parts,3))
+ for(const [name,data] of Object.entries({position:positions,normal:normals,pigment:pigments,joint:joints}))
+  g.setAttribute(name,new T.Float32BufferAttribute(data,3))
+ g.setIndex(indices)
  g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(10),1))
- g.setIndex(indices);g.computeVertexNormals()
  g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(10),1))
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:{value:sun},time:waterTime},
  vertexShader:`
- attribute vec3 part;attribute float beat,bend;
- varying vec4 clip;varying vec3 n,p,fin;varying float haze;
+ attribute vec3 pigment,joint;attribute float beat,bend;
+ varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
-  vec3 q=position,N=normal;fin=part;
+  vec3 q=position,N=normal;albedo=pigment;
   float angle=0.;
-  if(part.x==1.)angle=.63*sin(beat-.85);
-  if(abs(part.x)==2.)angle=sign(part.x)*(.42+.27*cos(beat));
+  if(joint.z==1.)angle=.63*sin(beat-.85);
+  if(joint.z==2.)angle=sign(joint.y)*.24*cos(beat);
+  if(joint.z==3.)angle=sign(joint.y)*.09*sin(beat-.35);
   mat2 turn=mat2(cos(angle),-sin(angle),sin(angle),cos(angle));
-  q.xz=turn*q.xz;N.xz=turn*N.xz;
-  if(part.x==1.)q.x-=.88;
-  if(abs(part.x)==2.)q+=vec3(.30,-.068,.328*sign(part.x));
-  if(abs(part.x)==3.)q+=vec3(.30,-.31,.116*sign(part.x));
+  q.xz=joint.xy+turn*(q.xz-joint.xy);
+  N.xz=turn*N.xz;
   p=q;
   // Bend around the spine, keeping markings in the undeformed coordinates.
   float curve=bend*q.x;
@@ -101,26 +84,10 @@ function makeFish(){
  }`,
  fragmentShader:shafts+`
  uniform vec3 sun;uniform float time;
- varying vec4 clip;varying vec3 n,p,fin;varying float haze;
+ varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
-  vec3 c=vec3(1.,.19,.006);
-  if(abs(fin.x)<.5){
-   float stripe=min(min(abs(p.x-.48+.085*p.y-.89*p.y*p.y)-.102,abs(p.x+.238-.107*exp(-26.*p.y*p.y))-.132),abs(p.x+.824)-.092);
-   float aa=clamp(fwidth(stripe)*.55,.002,.022);
-   c=mix(vec3(.015,.012,.029),c,smoothstep(.032-aa,.032+aa,stripe));
-   c=mix(c,vec3(.92,.96,1.),1.-smoothstep(-aa,aa,stripe));
-   vec2 eye=p.xy-vec2(.738,.126);
-   float r=length(eye),e=clamp(fwidth(r)*.5,.003,.02);
-   c=mix(c,vec3(.43,.096,.009),1.-smoothstep(.082-e,.082+e,r));
-   c=mix(c,vec3(.006,.005,.016),1.-smoothstep(.057-e,.057+e,r));
-   c+=vec3(1.)*(1.-smoothstep(.009,.024,length(eye-vec2(.017,.023))));
-   float lip=abs(p.y-.003-.105*(p.x-.99));
-   c=mix(c,vec3(.19,.02,.005),smoothstep(.918,.963,p.x)*(1.-smoothstep(.004,.016,lip)));
-  }else{
-   float rib=.91+.09*cos(fin.z*6.283);
-   c=mix(vec3(.96,.205,.012)*rib,vec3(.016,.012,.027),smoothstep(.975,1.025,fin.y));
-  }
+  vec3 c=albedo;
   float d=dot(N,sun);
   c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*(.92+.08*sin(p.x*4.+time*1.9+p.y*2.));
   c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
@@ -161,7 +128,7 @@ stars.frustumCulled=false;stars.renderOrder=3;scene.add(stars)
 const shoulder=new T.Vector3(),screen=new T.Vector3()
 let nextGlint=0
 function glint(f,t){
- shoulder.set(.42,.36,0).applyMatrix4(f.root.matrix)
+ shoulder.set(.36,.38,0).applyMatrix4(f.root.matrix)
  screen.copy(shoulder).project(camera)
  const x=.5+.5*screen.x,y=.5-.5*screen.y
  const inside=reef.beams.some(b=>Math.abs(x-b.x-y*b.y)<.53*b.z*(.72+.62*y))

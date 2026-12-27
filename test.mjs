@@ -4,17 +4,26 @@ import assert from 'node:assert/strict'
 import {habitat,direction,shafts} from './ocean.js'
 const code=fs.readFileSync('game.js','utf8')
 const part=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)))
-const model=new Function('T','direction','shafts',`
+const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js')
+const {scene:ocellaris}=await new GLTFLoader().parseAsync(fs.readFileSync('Ocellaris.glb').buffer,'')
+const model=new Function('ocellaris','T','direction','shafts',`
  const {sin,cos,PI,random}=Math
  const reef={beams:[]}
  const renderer={domElement:{height:844}}
- ${part('const scene=', 'const renderer=')}
+ ${part('const scene=', 'const {scene:ocellaris}')}
  ${part('const waterTime=', 'function layout')}
  return {fish,scene,camera,places,project,glint,glints,pulses,reef}
-`)(T,direction,shafts)
+`)(ocellaris,T,direction,shafts)
 const {fish,scene,camera,places,project}=model
 const tris=fish.geometry.index.count/3
-assert(tris<1500&&fish.isInstancedMesh)
+assert(tris===2958&&fish.isInstancedMesh)
+const attrs=fish.geometry.attributes
+for(const key of ['normal','pigment','joint']){
+ assert.equal(attrs[key].count,attrs.position.count)
+ assert(attrs[key].array.every(Number.isFinite))
+}
+assert.deepEqual(new Set(Array.from(attrs.joint.array).filter((_,i)=>i%3===2)),new Set([0,1,2,3]))
+assert.equal(fish.geometry.groups.length,0)
 console.log(tris,'triangles per fish, one shared geometry')
 const mock={domElement:{height:844,addEventListener(){}},render(){this.calls++},calls:0,setRenderTarget(){}}
 const reef=habitat(scene,mock)
@@ -161,7 +170,7 @@ project(390,844)
 model.reef.beams.push(new T.Vector4(.5,0,.1,1))
 const subject={root:new T.Object3D()}
 function sample(t,x){
- subject.root.matrix.makeTranslation(x-.42,-.36,0)
+ subject.root.matrix.makeTranslation(x-.36,-.38,0)
  model.glints.setDrawRange(0,0)
  model.glint(subject,t)
  return model.glints.drawRange.count?model.pulses.getX(0):0
