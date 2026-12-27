@@ -1,15 +1,17 @@
 import fs from 'node:fs'
 import * as T from 'three'
 import assert from 'node:assert/strict'
-import {habitat,direction} from './ocean.js'
+import {habitat,direction,shafts} from './ocean.js'
 const code=fs.readFileSync('game.js','utf8')
 const part=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)))
-const model=new Function('T','direction',`
+const model=new Function('T','direction','shafts',`
  const {sin,cos,PI,random}=Math
+ const reef={beams:[]}
+ const renderer={domElement:{height:844}}
  ${part('const scene=', 'const renderer=')}
  ${part('const waterTime=', 'function layout')}
- return {fish,scene,camera,places,project}
-`)(T,direction)
+ return {fish,scene,camera,places,project,glint,glints,pulses,reef}
+`)(T,direction,shafts)
 const {fish,scene,camera,places,project}=model
 const tris=fish.geometry.index.count/3
 assert(tris<1500&&fish.isInstancedMesh)
@@ -153,3 +155,24 @@ const soundTest=new Function('assert','saved',`
 `)
 for(const saved of [null,'true','false'])soundTest(assert,saved)
 console.log('Tap sound scheduling and saved mute passed')
+
+// Hold a shoulder in the centre of a shaft. Pulse only once until re-entry.
+project(390,844)
+model.reef.beams.push(new T.Vector4(.5,0,.1,1))
+const subject={root:new T.Object3D()}
+function sample(t,x){
+ subject.root.matrix.makeTranslation(x-.42,-.36,0)
+ model.glints.setDrawRange(0,0)
+ model.glint(subject,t)
+ return model.glints.drawRange.count?model.pulses.getX(0):0
+}
+assert.equal(sample(1,1),0)
+sample(1.1,0)
+assert(sample(1.25,0)>.8)
+assert.equal(sample(1.41,0),0)
+assert.equal(sample(3,0),0)
+sample(3.1,1)
+sample(3.2,0)
+assert(sample(3.35,0)>.8)
+assert.equal(sample(3.36,1),0)
+console.log('Beam entry, pulse duration, re-entry and exit passed')

@@ -408,7 +408,20 @@ void main(){
  float edge=(sqrt(b)-sqrt(a))/(1.+.95*exp(-9.*(c-a)));
  gl_FragColor=vec4(vec3(.84*exp(-324.*edge*edge)+.16*exp(-46.*edge*edge)),1.);
 }`
-const skyShader=ripples+`
+// Shared projected light field. Each opening is (x, slope, half-width, intensity).
+export const shafts=`
+uniform vec4 beams[3];
+float sunlight(vec2 uv){
+ float y=1.-uv.y, light=0.;
+ for(int i=0;i<3;i++){
+  vec4 b=beams[i];
+  float r=abs(uv.x-b.x-y*b.y)/(b.z*(.72+.62*y));
+  light+=b.w*(1.-smoothstep(.16,1.,r));
+ }
+ return light;
+}
+`
+const skyShader=ripples+shafts+`
 varying vec2 st;uniform float time,aspect;
 void main(){
  float y=1.-st.y;
@@ -416,6 +429,9 @@ void main(){
  col=mix(col,vec3(.034,.396,.53),smoothstep(.15,.49,y));
  col=mix(col,vec3(.024,.17,.28),smoothstep(.44,1.,y));
  if(aspect<1.&&y<.05)col+=.38*ribbons(vec2(st.x*(.92+4.6*y),.125+6.56*y),time*.393)*pow(1.-20.*y,2.);
+ float beam=sunlight(st);
+ col+=vec3(.38,.38,.26)*beam*(.84-.56*y);
+ col+=vec3(.38,.23,.13)*beam*exp(-19.*y);
  gl_FragColor=vec4(col,1.);
 }`
 const shadowSpace=`
@@ -433,8 +449,8 @@ void main(){
  float d=-point.z;
  gl_Position=vec4(2.12*point.x/aspect,2.12*point.y+.18*d,.99*d-2.5,d);
 }`
-const reefShader=ripples+shadowSpace+`
-uniform sampler2D heights;uniform float time;
+const reefShader=ripples+shadowSpace+shafts+`
+uniform sampler2D heights;uniform float time,aspect;
 varying vec3 point,dir;varying vec4 tone;
 void main(){
  vec3 n=normalize(dir);
@@ -454,29 +470,19 @@ void main(){
  if(kind==3.)band*=1.13;
  if(kind==4.)band=.49+.48*band;
  vec3 rgb=tone.rgb*(vec3(band)+vec3(0.,0.,.14));
+ vec2 screen=vec2(.5,.59)+1.06*point.xy/(-point.z*vec2(aspect,1.));
+ float light=sunlight(screen)*d*(1.-cover);
+ if(kind==1.){
+  float reach=(screen.y-(aspect<1.?.32:.26))/.095;
+  light*=.14+.86*exp(-reach*reach);
+ }
+ rgb*=.94;
+ rgb+=light*(tone.rgb*vec3(.49,.32,.14)+vec3(.14,.105,.042));
  if(kind<1.5&&n.y>.27&&d>.18){
   float glow=ribbons((point.xz-point.y*sun.xz/sun.y)/(kind==1.?5.9:3.65),time*.393);
-  rgb+=tone.rgb*max(0.,glow-.05)*d*n.y*(kind==1.?.85:1.);
+  rgb+=tone.rgb*(.72+.94*light)*max(0.,glow-.05)*d*n.y*(kind==1.?.85:1.);
  }
  gl_FragColor=vec4(mix(rgb,vec3(.02,.435,.56),clamp((-point.z-14.)*.056,.014,.97)),1.);
-}`
-const beamVertex=`
-attribute vec4 opening;attribute float phase;uniform float time,aspect;
-varying vec2 local;varying float strength;
-void main(){
- float y=uv.y*opening.z;
- float x=opening.x+opening.w*y+.017*sin(time*.3+phase);
- x+=position.x*opening.y*min(1.,1./aspect)*(.52+.45*uv.y)*(1.+.13*sin(time*.42+phase));
- local=vec2(position.x,uv.y);
- strength=.135+.047*sin(time*.35+phase)+.024*cos(time*.67+phase*2.);
- gl_Position=vec4(2.*x-1.,1.-2.*y,.46,1.);
-}`
-const beamFragment=`
-varying vec2 local;varying float strength;
-void main(){
- float x=abs(local.x);
- float a=(.76*(1.-smoothstep(.32,.51,x))+.24*exp(-4.*x*x))*pow(max(0.,1.-local.y),1.55);
- gl_FragColor=vec4(.67,.93,.85,a*strength);
 }`
 const particleVertex=`
 attribute vec4 drift;uniform float time,aspect,resolution;
@@ -506,7 +512,19 @@ void main(){
 export function habitat(scene,renderer){
  const target=new T.WebGLRenderTarget(512,512,{depthBuffer:false,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping})
  const shadow=new T.WebGLRenderTarget(1024,1024)
- const uniforms={time:{value:0},sun:{value:new T.Vector3(...direction())},aspect:{value:1},resolution:{value:1},cells:{value:target.texture},heights:{value:shadow.texture}}
+ const beams=[new T.Vector4(),new T.Vector4(),new T.Vector4()]
+ function driftLight(t){
+  const k=Math.min(1,1/uniforms.aspect.value)
+  function set(i,x,slope,width,power){
+   const phase=i*2.39
+   beams[i].set(x+k*.025*sin(.28*t+phase),k*(slope+.012*cos(.37*t+phase)),
+    width*(.65+.35*k)*(1+.095*sin(.51*t+phase)),power*(.9+.1*cos(.69*t+phase)))
+  }
+  set(0,.376,-.29,.070,.71)
+  set(1,.645,-.19,.149,1.)
+  set(2,.831,-.034,.048,.58)
+ }
+ const uniforms={beams:{value:beams},time:{value:0},sun:{value:new T.Vector3(...direction())},aspect:{value:1},resolution:{value:1},cells:{value:target.texture},heights:{value:shadow.texture}}
  const pass=new T.Scene(),camera=new T.Camera(),plane=new T.PlaneGeometry(2,2)
  const generate=new T.ShaderMaterial({vertexShader:quadVertex,fragmentShader:cellShader,depthTest:false})
  const light=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:uniforms.sun},vertexShader:shadowSpace+`
@@ -518,12 +536,6 @@ export function habitat(scene,renderer){
  }
  layer(plane,quadVertex,skyShader,-4,{depthWrite:false,depthTest:false})
  const reef=layer(new T.BufferGeometry(),reefVertex,reefShader,-3,{side:T.DoubleSide})
- const beams=new T.InstancedBufferGeometry().copy(plane)
- const openings=[[.034,.028,.48],[.133,.084,.75],[.186,.017,.53],[.34,.226,.99],[.421,.038,.8],[.444,.012,.6],[.675,.064,.57],[.836,.158,.91],[.911,.026,.64],[.949,.046,.81]]
- beams.instanceCount=openings.length
- beams.setAttribute('opening',new T.InstancedBufferAttribute(new Float32Array(openings.flatMap(a=>[...a,-.205+.14*(a[0]-.5)])),4))
- beams.setAttribute('phase',new T.InstancedBufferAttribute(new Float32Array(openings.map((_,i)=>i*2.399)),1))
- layer(beams,beamVertex,beamFragment,1,{transparent:true,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,blending:T.AdditiveBlending})
  const g=new T.BufferGeometry(),xyz=new T.BufferAttribute(new Float32Array(240*3),3),drift=new T.BufferAttribute(new Float32Array(240*4),4)
  g.setAttribute('position',xyz);g.setAttribute('drift',drift)
  layer(g,particleVertex,particleFragment,2,{transparent:true,depthWrite:false},T.Points)
@@ -537,6 +549,7 @@ export function habitat(scene,renderer){
   renderer.setRenderTarget(null);pass.remove(mesh);dirty=false
  }
  return {
+  beams,
   resize(w,h){
    if(width===w&&height===h)return
    width=w;height=h;uniforms.aspect.value=w/h
@@ -549,6 +562,7 @@ export function habitat(scene,renderer){
   },
   draw(t,wake){
    if(dirty)bake()
+   driftLight(t)
    uniforms.time.value=t
    let n=100
    for(let i=wake.length-1;i>=0;i--){

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {habitat,direction} from './ocean.js'
+import {habitat,direction,shafts} from './ocean.js'
 const $=s=>document.querySelector(s), {sin,cos,PI,random}=Math
 // At z=0 the vertical field spans ten world units. Screen-space swim
 // coordinates are unprojected at each fish's depth before rendering.
@@ -78,7 +78,7 @@ function makeFish(){
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:{value:sun},time:waterTime},
  vertexShader:`
  attribute vec3 part;attribute float beat,bend;
- varying vec3 n,p,fin;varying float haze;
+ varying vec4 clip;varying vec3 n,p,fin;varying float haze;
  void main(){
   vec3 q=position,N=normal;fin=part;
   float angle=0.;
@@ -97,11 +97,11 @@ function makeFish(){
   N.xz=mat2(cos(curve),-sin(curve),sin(curve),cos(curve))*N.xz;
   n=normalMatrix*mat3(instanceMatrix)*N;
   haze=clamp(-instanceMatrix[3].z/8.,0.,1.);
-  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q,1.);
+  clip=gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q,1.);
  }`,
- fragmentShader:`
+ fragmentShader:shafts+`
  uniform vec3 sun;uniform float time;
- varying vec3 n,p,fin;varying float haze;
+ varying vec4 clip;varying vec3 n,p,fin;varying float haze;
  void main(){
   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
   vec3 c=vec3(1.,.19,.006);
@@ -125,6 +125,8 @@ function makeFish(){
   c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*(.92+.08*sin(p.x*4.+time*1.9+p.y*2.));
   c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
   c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(max(0.,1.-abs(N.z)),3.);
+  float lit=sunlight(.5+.5*clip.xy/clip.w)*smoothstep(-.15,.8,d);
+  c+=lit*(c*vec3(.46,.54,.34)+vec3(.105,.069,.021));
   gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.086*haze),1.);
   #include <colorspace_fragment>
  }`})
@@ -135,6 +137,44 @@ function makeFish(){
 }
 const fish=makeFish()
 scene.add(fish)
+fish.material.uniforms.beams={value:reef.beams}
+// One short glint per crossing, attached to the moving shoulder.
+const glints=new T.BufferGeometry()
+const anchors=new T.BufferAttribute(new Float32Array(30),3)
+const pulses=new T.BufferAttribute(new Float32Array(10),1)
+glints.setAttribute('position',anchors)
+glints.setAttribute('pulse',pulses)
+const stars=new T.Points(glints,new T.ShaderMaterial({
+ transparent:true,depthWrite:false,depthTest:false,blending:T.AdditiveBlending,
+ vertexShader:`attribute float pulse;varying float a;
+ void main(){a=pulse;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+ gl_PointSize=1.+a*33.;}`,
+ fragmentShader:`varying float a;
+ void main(){
+  vec2 p=abs(gl_PointCoord*2.-1.);
+  float r=length(p);
+  float star=1.-smoothstep(.76,1.,r+13.*p.x*p.y);
+  gl_FragColor=vec4(1.,.96,.77,a*(star+.46*exp(-5.*r*r)));
+ }`
+}))
+stars.frustumCulled=false;stars.renderOrder=3;scene.add(stars)
+const shoulder=new T.Vector3(),screen=new T.Vector3()
+let nextGlint=0
+function glint(f,t){
+ shoulder.set(.42,.36,0).applyMatrix4(f.root.matrix)
+ screen.copy(shoulder).project(camera)
+ const x=.5+.5*screen.x,y=.5-.5*screen.y
+ const inside=reef.beams.some(b=>Math.abs(x-b.x-y*b.y)<.53*b.z*(.72+.62*y))
+ if(inside&&!f.inBeam&&t>nextGlint&&t-started*.001>.45){
+  f.flash=t;nextGlint=t+.86
+ }
+ f.inBeam=inside
+ const age=(t-(f.flash??-1))/.3
+ if(inside&&age>=0&&age<1){
+  anchors.setXYZ(glints.drawRange.count,shoulder.x,shoulder.y,shoulder.z)
+  pulses.setX(glints.drawRange.count++,sin(PI*age)*Math.min(1,renderer.domElement.height/1000))
+ }
+}
 const school=Array.from({length:10},()=>({root:new T.Object3D()}))
 let count=0,score=0,miss,done,bag=[],timer,started=0
 function places(width,height,upper,lower,total){
@@ -331,6 +371,7 @@ let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
  let t=ms*.001;waterTime.value=t;reef.draw(t,wake)
+ glints.setDrawRange(0,0)
  school.slice(0,count).forEach((f,i)=>{
  const {root,size}=f
  swim(f,t,dt)
@@ -340,11 +381,13 @@ function animate(ms){
  const depthFactor=(20-root.position.z)/20
  root.matrix.elements[12]*=depthFactor
  root.matrix.elements[13]*=depthFactor
+ glint(f,t)
  fish.setMatrixAt(i,root.matrix)
  fish.geometry.attributes.beat.setX(i,f.beat)
  fish.geometry.attributes.bend.setX(i,f.bend)
  })
  fish.count=count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true;fish.geometry.attributes.bend.needsUpdate=true
+ if(glints.drawRange.count)anchors.needsUpdate=pulses.needsUpdate=true
  renderer.render(scene,camera)
  frames++
  const elapsed=ms-since
