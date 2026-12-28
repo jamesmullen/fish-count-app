@@ -1,4 +1,5 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Reef Count</title>
+<link rel="preload" href="chomp-1.mp3" as="fetch" crossorigin>
 <style>
 @font-face{font-family:reef;src:url(fredoka-600.ttf);font-display:swap}
 *{box-sizing:border-box;touch-action:manipulation}
@@ -6,7 +7,7 @@ body{margin:0;background:#037db1;color:white;font:22px reef,sans-serif;overflow:
 canvas{position:fixed;inset:0;z-index:-1}
 header,footer,.tools,#pad{display:flex;align-items:center;justify-content:center;gap:clamp(5px,1vw,15px)}
 header{margin:3vh 3vw;justify-content:space-between}
-button,.score{border:none;font:inherit;cursor:pointer;border-radius:50px;color:white;background:#073e69cc;display:flex;justify-content:center;align-items:center;height:clamp(40px,7vh,56px);min-width:clamp(40px,7vh,56px);box-shadow:0 3px #002f5666}
+button,.score{border:none;font:inherit;cursor:pointer;border-radius:50px;color:white;background:#073e69cc;display:flex;justify-content:center;align-items:center;height:clamp(40px,7vh,56px);min-width:clamp(40px,7vh,56px)}
 .score{gap:9px;padding:0 18px;cursor:auto}
 svg{width:24px;fill:currentColor}
 h1{font:inherit;font-size:clamp(26px,4vw,56px);margin:0;text-shadow:0 3px #076093,0 4px 14px #006697;text-align:center}
@@ -41,15 +42,16 @@ header{
 }
 .tools button{padding:0}
 .tools svg{width:clamp(20px,4.3vh,25px)}
+#pad[data-keys="5"]{grid-template-columns:repeat(5,1fr)}
+#pad[data-keys="6"]{grid-template-columns:repeat(6,1fr)}
+@media(max-aspect-ratio:1/1){#pad[data-keys="6"]{grid-template-columns:repeat(3,1fr)}}
 #pad button:nth-child(11){order:-1}
 .math{
  position:fixed;transform:translate(-50%,-50%);pointer-events:none;
  display:grid;place-items:center;line-height:1;
- font:clamp(27px,6.6vmin,54px)/1 reef,sans-serif;
- width:1.26em;height:1.26em;border-radius:50%;
+ font:var(--sign-size,10.5vmin)/1 reef,sans-serif;
+ width:1.12em;height:1.12em;border-radius:50%;
  color:#fff6d6;background:#063b60de;
- box-shadow:inset 0 2px #8bfff642,0 3px #002f56a6;
- text-shadow:0 2px #002b50;
 }
 #zeroResult{
  color:#ffdf66;background:none;box-shadow:none;
@@ -109,7 +111,7 @@ header{
 .choices small{font:clamp(13px,min(3.9vw,2.2vh),17px)/1.2 reef,sans-serif;display:block;margin-top:.16em;color:#396478}
 .badge{display:grid;place-items:center;position:relative;height:100%}
 /* Body and hinged fin come from the same two atlas layers as the 3D school. */
-.mini,h1[data-target]::before{
+h1[data-target]::before{
  grid-area:1/1;width:100%;aspect-ratio:540/282;--row:0;
  background-image:url(school.png),url(school.png);background-size:100% 1400%;
  background-position:50% calc((var(--row) + 7) * 100% / 13),50% calc(var(--row) * 100% / 13);
@@ -126,9 +128,7 @@ h1[data-target]::before{
  box-shadow:0 0 0 3px #07416099;
 }
 h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-repeat #084562cc}
-[data-mode=count] .mini{--row:1;transform:rotate(-8deg)}
-[data-mode=mixed] .mini:first-child{--row:5;transform:translate(-8%,-29%) scale(.76) rotate(-5deg)}
-[data-mode=mixed] .mini:last-child{transform:translate(9%,27%) scale(.73) rotate(-4deg)}
+.badge .reef-badge{position:absolute;width:95%;height:94%;pointer-events:none}
 .badge i{width:clamp(30px,5.6vh,45px);aspect-ratio:1;position:relative;color:#04ad99;filter:drop-shadow(0 3px #067779)}
 .badge i::before,.badge i::after{content:"";position:absolute;inset:35% 0;background:currentColor;border-radius:5px}
 .badge i::after{transform:rotate(90deg)}
@@ -148,20 +148,111 @@ h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-re
  .choices b{font-size:4vw}
 }
 @media(max-height:340px){.brand p{display:none}}
+#ranges button{grid-template-columns:1fr auto;padding:0 8%}
+#ranges b{text-align:center;padding-left:1em}
+#ranges #back{background:#074971e8;color:white;box-shadow:0 4px #01355388;display:flex;justify-content:center}
+#ranges #back b{padding:0}
+#ranges #back::after{display:none}
+@media(min-aspect-ratio:1/1),(max-height:490px){
+ #fullRange[hidden]+#back{grid-column:1/-1;justify-self:center;width:48%}
+}
 @media(prefers-reduced-motion:reduce){#next{animation:none}button,.choices button{transition:none}}
+#progress{display:flex;align-items:center;gap:.2em;border-left:1px solid #ffffff55;padding-left:.46em;margin-left:.1em}
+#progress svg{color:#80f8df;width:1em}
+@media(max-width:420px){.score{font-size:clamp(16px,5vw,20px);padding:0 8px;gap:3px}.score>svg{width:1.05em}.tools{gap:4px}}
+@media(max-width:355px){.tools button{height:39px;min-width:39px}}
+#menuReturn{margin:14px auto 0;padding:0 18px;background:transparent;font-size:18px;height:40px}
+body:has(#over[data-win]) :is(header,footer){visibility:hidden}
+#over[data-win]{
+ position:fixed;inset:0;margin:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;
+ border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:0 3px 7px #003759
+}
+#over[data-win]::backdrop{background:linear-gradient(#00405a77,transparent 52%)}
+#over[data-win] h2{margin:16vh 0 0;font-size:min(12vw,8vh)}
+#over[data-win] #result{margin:1vh 0 0;font-size:min(5.5vw,5vh)}
+#unlock{position:absolute;inset:35% 10% 8%;width:80%;height:57%;background:none}
+#unlock:focus-visible{outline:2px solid #fff9;outline-offset:-4px}
+#over[data-win] #again,#over[data-win] #menuReturn{display:inline-flex;margin:3vh 5px 0;height:clamp(36px,6vh,52px);font-size:clamp(16px,4vh,22px);padding:0 20px}
+#over[data-win] #menuReturn{background:#073e69cc}
 </style>
 <section id=modes aria-labelledby=gameTitle>
  <div class=brand>
   <h2 id=gameTitle><span class=spark></span>Reef <strong>Count</strong><span class=spark></span></h2>
-  <p>Choose a game</p>
+  <p id=menuPrompt>Choose a game</p>
  </div>
- <div class=choices>
-  <button data-mode=count>
-   <span class=badge aria-hidden=true><span class=mini></span></span>
+ <div id=games class=choices>
+  <button id=chooseCount>
+   <span class=badge aria-hidden=true><svg class="reef-badge" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 148">
+ <defs>
+  <linearGradient id="pufferSkin" x2="0" y2="1">
+   <stop stop-color="#fff275"/><stop offset=".24" stop-color="#ffce12"/><stop offset=".54" stop-color="#f6ac08"/><stop offset=".76" stop-color="#ffeaa9"/><stop offset="1" stop-color="#c59f72"/>
+  </linearGradient>
+  <linearGradient id="honeyFin" x2=".8" y2=".45">
+   <stop stop-color="#ffec77"/><stop offset=".65" stop-color="#ffbf0b"/><stop offset="1" stop-color="#db7809"/>
+  </linearGradient>
+  <radialGradient id="amberEye"><stop offset=".54" stop-color="#171123"/><stop offset=".72" stop-color="#c26003"/><stop offset=".85" stop-color="#ffb315"/><stop offset="1" stop-color="#1b151c"/></radialGradient>
+ </defs>
+ <g transform="rotate(-7 130 74) translate(-25 -153)">
+  <path fill="url(#honeyFin)" d="M144 209C129 145 80 178 89 203Q96 222 144 209M145 254C123 315 77 269 100 249Z"/>
+  <path fill="none" stroke="#ffe767" stroke-width="3" d="M92 196L130 209 96 185M106 177L130 209 118 176M97 264L132 255 103 275M114 281L132 255"/>
+  <path fill="url(#pufferSkin)" d="M63 222C111 245 111 178 190 183Q249 183 274 230C274 243 243 283 190 283C128 285 113 230 76 249L63 253Z"/>
+  <path fill="url(#honeyFin)" d="M92 224C76 220 63 195 48 204C31 214 32 252 48 265C60 275 76 247 94 244Q101 233 92 224"/>
+  <path fill="#ffe777" d="M46 209L86 230 42 215M39 222L86 232 38 228M38 234H87L38 240M40 246L86 236 42 252M46 258L85 239 51 264M55 203L84 226 62 206"/>
+  <g fill="#302031">
+   <circle cx="89" cy="234" r="3"/><circle cx="107" cy="231" r="4.6"/><circle cx="120" cy="218" r="4.8"/><circle cx="123" cy="242" r="4.3"/>
+   <circle cx="135" cy="229" r="4.6"/><circle cx="143" cy="206" r="5.4"/><circle cx="149" cy="245" r="5.2"/><circle cx="156" cy="222" r="5.2"/>
+   <circle cx="164" cy="256" r="4.2"/><circle cx="170" cy="203" r="4.6"/><circle cx="186" cy="191" r="3.6"/><circle cx="202" cy="203" r="4.8"/>
+   <circle cx="216" cy="221" r="4.8"/><circle cx="216" cy="252" r="4"/><circle cx="227" cy="203" r="3.9"/><circle cx="230" cy="238" r="5.3"/>
+  </g>
+  <path fill="#99531a" opacity=".42" d="M211 234C202 230 165 205 168 237S201 260 211 234"/>
+  <path fill="url(#honeyFin)" d="M209 234C205 223 178 203 170 221C166 233 167 253 181 255Q200 254 209 234"/>
+  <path fill="#fff084" d="M177 216L205 232 172 220M169 227L204 234 168 232M169 239L204 235 170 244M174 250L205 237 180 254"/>
+  <circle cx="243" cy="216" r="9.1" fill="url(#amberEye)" stroke="#302031" stroke-width="2"/><circle fill="white" cx="245" cy="213" r="2.3"/>
+  <path fill="#763727" d="M273 230L256 231 273 233Z"/>
+ </g>
+</svg>
+</span>
    <span><b>Count</b><small>Count all the fish</small></span>
   </button>
-  <button data-mode=mixed>
-   <span class=badge aria-hidden=true><span class=mini></span><span class=mini></span></span>
+  <button id=chooseMixed>
+   <span class=badge aria-hidden=true><svg class="reef-badge" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 254">
+ <defs>
+  <linearGradient id="tangBody" x2="0" y2="1">
+   <stop stop-color="#509aff"/><stop offset=".48" stop-color="#164fff"/><stop offset="1" stop-color="#042584"/>
+  </linearGradient>
+  <linearGradient id="turquoiseBody" x2="0" y2="1">
+   <stop stop-color="#42efa2"/><stop offset=".55" stop-color="#04b499"/><stop offset="1" stop-color="#00415d"/>
+  </linearGradient>
+  <linearGradient id="salmonFin" x2="0" y2="1">
+   <stop stop-color="#ff9b85"/><stop offset=".5" stop-color="#fd5d63"/><stop offset="1" stop-color="#c73555"/>
+  </linearGradient>
+  <linearGradient id="sunFin" x2="0" y2="1">
+   <stop stop-color="#fff955"/><stop offset="1" stop-color="#ffad00"/>
+  </linearGradient>
+  <radialGradient id="tinyIris"><stop offset=".56" stop-color="#130e23"/><stop offset=".74" stop-color="#f59700"/><stop offset="1" stop-color="#562300"/></radialGradient>
+ </defs>
+ <g transform="translate(-20 7) rotate(-6 145 58)">
+  <path fill="url(#salmonFin)" d="M110 48C54 18 185 -22 229 30L166 64M111 78C69 94 144 128 170 101L156 81M192 97L222 95Q182 131 192 97"/>
+  <path fill="#ffb596" d="M110 23L135 40 119 17M136 11L162 29 146 8M166 6L190 25 177 7M101 90L123 96 109 103M123 108L140 99 132 111"/>
+  <path fill="url(#turquoiseBody)" d="M32 16Q65 11 97 43L113 47C161 11 239 8 277 52Q298 73 265 88C221 109 157 108 106 81C82 72 72 104 27 101C47 82 57 43 32 16"/>
+  <path fill="#ffe139" d="M80 32Q93 42 110 46Q96 59 105 81Q92 82 80 85Q69 61 80 32"/>
+  <path fill="none" stroke="#007f85" stroke-width="3" d="M47 25L80 45M50 39L78 52M51 54L76 59M50 69L77 67M45 84L80 75M38 96L82 81"/>
+  <path fill="none" stroke="#006573" stroke-width="3" opacity=".55" d="M139 31Q111 51 139 64Q126 79 148 93M168 23Q147 42 166 58Q147 82 175 97M198 21Q178 39 191 54M139 64L166 58L191 54"/>
+  <path fill="url(#salmonFin)" d="M223 24C237 26 247 31 260 39Q250 46 219 32M216 38Q235 35 249 44L267 44 276 54Q262 65 245 53Q232 49 212 50M213 57Q232 55 249 64Q261 70 277 62L274 74Q257 86 239 70Q226 65 215 69M220 74Q236 76 258 89Q234 101 220 74M218 73C212 62 181 41 179 67S207 92 218 73"/>
+  <path fill="#fff1c0" d="M282 58Q291 72 273 83Q257 70 282 58"/>
+  <circle fill="url(#tinyIris)" cx="254" cy="55" r="10"/><circle fill="white" cx="256" cy="52" r="2.5"/>
+ </g>
+ <g transform="translate(32 108) rotate(-6 145 80)">
+  <path fill="url(#tangBody)" d="M91 74C35 48 143 -8 216 41L229 57L186 120C148 165 45 111 91 94Z"/>
+  <path fill="url(#tangBody)" d="M84 83C131 22 230 22 266 92C250 131 152 157 84 96Z"/>
+  <path fill="#161434" fill-rule="evenodd" d="M69 88C104 73 121 36 193 37C218 37 245 58 230 66C214 69 216 51 205 65C191 99 135 101 76 97ZM120 76C125 56 198 41 198 65C198 81 116 89 120 76Z"/>
+  <path fill="url(#sunFin)" d="M28 58L100 87L28 117Q35 88 28 58M217 99C198 83 174 69 179 97Q183 121 217 99"/>
+  <path fill="#ffe855" d="M31 65L87 87 31 72M33 80L89 88 33 88M32 96L88 89 31 103"/>
+  <path fill="#0e2566" d="M219 86Q216 102 235 111Q212 106 219 86M265 91L250 93 264 95Z"/>
+  <circle fill="url(#tinyIris)" cx="241" cy="77" r="10"/><circle fill="white" cx="243" cy="74" r="2.5"/>
+ </g>
+</svg>
+</span>
    <span><b>Mixed fish</b><small>Count one kind of fish</small></span>
   </button>
   <button data-mode=add>
@@ -173,8 +264,15 @@ h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-re
    <span><b>Subtraction</b><small>Take a group away</small></span>
   </button>
  </div>
+ <div id=ranges class=choices hidden>
+  <button data-mode=small><b>1–5 fish</b></button>
+  <button data-mode=large><b>5–10 fish</b></button>
+  <button id=fullRange data-mode=count><b>1–10 fish</b></button>
+  <button id=back><b>← Back</b></button>
+ </div>
 </section>
-<header hidden><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span></div>
+<header hidden><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span>
+<span id=progress role=status><svg aria-hidden=true viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id=completed></span></span></div>
 <h1 aria-live=polite>How many clownfish?</h1>
 <div class=tools><button id=home aria-label="Choose a game" title="Choose a game"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 11Q1.4 10 2.4 9.2L10.6 2.5Q12 1.4 13.4 2.5L21.6 9.2Q22.6 10 22 11Q21.5 11.5 20 11.5V19Q20 21 18 21H14V15H10V21H6Q4 21 4 19V11.5Q2.5 11.5 2 11"/></svg></button><button id=reset aria-label="Restart game">↻</button><button id=music aria-label="Music" title="Music" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M9 5 21 2V16a4 3 0 1 1-2-2.6V7L11 9V18a4 3 0 1 1-2-2.6Z"/><path id=mute stroke="#073e69" stroke-width="5" d="M2 2L22 22"/><path id=slash stroke="white" stroke-width="2" d="M2 2L22 22"/></svg></button><button id=sound aria-label="Sound effects" title="Sound effects" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
 <div class=math id=operator hidden>+</div>
@@ -185,6 +283,8 @@ h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-re
 <div class=crosses aria-hidden=true>✕ ✕ ✕</div>
 <h2 id=ending>Game over</h2>
 <p id=result></p>
+<button id=unlock aria-label="Open treasure chest" hidden></button>
 <button id=again autofocus>Play again</button>
+<button id=menuReturn>Home</button>
 </dialog>
-<script type=module src=game.js?v=37></script></html>
+<script type=module src=game.js?v=51></script></html>

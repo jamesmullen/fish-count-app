@@ -38,14 +38,28 @@ for(const [w,h] of [[390,844],[1159,865],[844,390],[320,568]]){
  assert.equal(mock.calls-before,2)
 }
 for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,768],[844,390],[900,600],[1365,936],[1920,1080],[3840,2160],[320,320]]){
- const top=Math.max(h*.15,w<=h?118:60),bottom=h*(w<=h?.69:.77)
- for(const longBody of [false,true])for(let n=1;n<=10;n++){
+ const top=(w<=h?118:60)+8,bottom=h*(w<=h?.81:.87)-8
+ for(const longBody of [false,true])for(let n=1;n<=14;n++){
  project(w,h)
  const origin=new T.Vector3().project(camera)
  const unit=new T.Vector3(1,1,0).project(camera).sub(origin)
  assert(Math.abs(unit.x*w-unit.y*h)<1e-6)
  const slots=places(w,h,top,bottom,n,longBody)
  assert.equal(slots.length,n)
+ const rows=new Map()
+ for(const slot of slots)rows.set(slot.y,(rows.get(slot.y)??0)+1)
+ const widths=[...rows.values()]
+ const ys=[...rows.keys()].map(y=>(5-y)*h/10)
+ assert(Math.abs(ys[0]+ys.at(-1)-top-bottom)<1e-6)
+ assert(ys.slice(1).every((y,i)=>y>ys[i]&&y-ys[i]<=slots[0].size*(longBody?1.42:2.2)*h/10+1e-6))
+ assert(widths.slice(0,-1).every(k=>k===widths[0]))
+ assert(widths.at(-1)<=widths[0])
+ if(w<h){
+  const single=longBody&&(bottom-top)/(1.42*n+.63)>=Math.min(.92*w/6.36,.108*h,130,w*.19)
+  assert.equal(rows.size,single?n:Math.ceil(n/2))
+  if(n===5&&!single)assert.deepEqual(widths,[2,2,1])
+  if(n%2)assert(Math.abs(slots.at(-1).x)<1e-6)
+ }
  for(let i=1;i<slots.length;i++){
   const a=slots[i-1],b=slots[i]
   if(a.y===b.y)assert(Math.abs((b.x-b.range)-(a.x+a.range)-1.94*a.size)<1e-6)
@@ -67,7 +81,7 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
  }
  }
 }
-console.log('240 projected layouts passed')
+console.log('336 projected layouts passed')
 const checkTap=new Function('T','assert','places',`
 const current=null,done=false,mistakes=0
 const {sin,cos,PI,random}=Math
@@ -83,13 +97,13 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
   const p=f.root.position
   callback({target:{closest:()=>false},clientX:innerWidth/2+p.x*innerHeight/10,clientY:innerHeight/2-p.y*innerHeight/10})
  }
- for(const longBody of [false,true])for(count=1;count<=10;count++){
+ for(const longBody of [false,true])for(count=1;count<=14;count++){
   for(let index=0;index<count;index++){
    clock=2;wake.length=0;heard=0
-   school=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.57,count,longBody)
+   school=places(innerWidth,innerHeight,innerHeight*.18,innerHeight*.82,count,longBody)
    const slots=school.map(key).sort()
    school.forEach((f,i)=>{
-    Object.assign(f,{root:new T.Object3D(),lower:-2.8,phase:i*4.31+.32,speed:Math.PI/(9.5+3.2*((i*.618)%1)),bend:0,beat:0,forward:new T.Vector3()})
+    Object.assign(f,{root:new T.Object3D(),phase:i*4.31+.32,speed:Math.PI/(9.5+3.2*((i*.618)%1)),bend:0,beat:0,forward:new T.Vector3()})
     swim(f,clock,1)
    })
    const f=school[index],goal=escapeCorner(f),nearest=Math.min(...school.map(g=>distance(g,goal)))
@@ -143,7 +157,7 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
 }
 `)
 checkTap(T,assert,places)
-console.log('550 nearest-slot escapes, repeated taps and curved turns passed')
+console.log('1050 nearest-slot escapes, repeated taps and curved turns passed')
 // Check the tap envelope and mute path independently from background music.
 const soundTest=new Function('playChomp','assert','saved',`
  const localStorage={getItem:key=>key==='reef.sound'?saved:null}
@@ -160,8 +174,8 @@ const soundTest=new Function('playChomp','assert','saved',`
  ${part('function preference','function reflect')}
  let enabled=preference('sound')
  ${part('let waterNoise','function pop')}
- dartSound(3);dartSound(-2);mistakeSound();chomp()
- assert.equal(starts,saved==='false'?0:11)
+ dartSound(3);dartSound(-2);chomp()
+ assert.equal(starts,saved==='false'?0:9)
  assert.equal(buffers,saved==='false'?0:2)
 `)
 for(const saved of [null,'true','false'])soundTest(playChomp,assert,saved)
@@ -187,3 +201,78 @@ sample(3.2,0)
 assert(sample(3.35,0)>.8)
 assert.equal(sample(3.36,1),0)
 console.log('Beam entry, pulse duration, re-entry and exit passed')
+
+// The music preference is independent of effects. A fast restart must
+// also cancel a loss cue that is still decoding.
+await new Function('assert',`
+return (async()=>{
+ let playing=false,starts=0,stops=0,resumes=0,ctx
+ const over={showModal(){}}
+ const music={pause(){this.paused=true},play(){resumes++;return Promise.resolve()}}
+ const fetch=async()=>({arrayBuffer(){return new ArrayBuffer(1)}})
+ class AudioContext{
+  resume(){}
+  decodeAudioData(){return {}}
+  createGain(){return {gain:{},connect(){}}}
+  createBufferSource(){return {connect(n){return n},start(){starts++},stop(){stops++}}}
+ }
+ const window={AudioContext}
+ const approaching=false,stopApproach=()=>{}
+ ${part('let endingTrack','updateSound();reflect')}
+ prepareLoss();showLoss()
+ assert(!endingTrack&&!starts)
+ playing=true
+ prepareLoss();showLoss()
+ await lossBuffer
+ assert.equal(starts,1)
+ assert(music.paused)
+ resumeReef()
+ assert.equal(stops,1)
+ showLoss();resumeReef()
+ await lossBuffer
+ assert.equal(starts,1)
+ assert.equal(resumes,2)
+})()
+`)(assert)
+console.log('Game-over music, mute and replay passed')
+await new Function('assert',`
+return (async()=>{
+ let ctx,enabled=false,started=1,mode='count',plays=0
+ class AudioContext {
+  resume(){}
+  decodeAudioData(){return {}}
+  createGain(){return {gain:{},connect(){}}}
+  createBufferSource(){return {connect(n){return n},start(){plays++}}}
+ }
+ const window={AudioContext}
+ const fetch=async url=>{assert.equal(url,'miss.mp3');return {arrayBuffer(){return new ArrayBuffer(1)}}}
+ ${part('let missBuffer','function pop(')}
+ mistakeSound()
+ assert.equal(plays,0)
+ enabled=true
+ mistakeSound()
+ await missBuffer
+ assert.equal(plays,1)
+ mistakeSound()
+ started++
+ await missBuffer
+ assert.equal(plays,1)
+})()
+`)(assert)
+console.log('Wrong-answer sample, mute and stale playback checks passed')
+new Function('assert',`
+let playing=false,starts=0
+const music={pause(){this.paused=true},play(){this.paused=false;return Promise.resolve()}}
+class Audio {play(){starts++;return Promise.resolve()} pause(){this.paused=true}}
+${part('const approach=new Audio','updateSound();reflect')}
+playApproach()
+assert.equal(starts,0)
+playing=true
+playApproach()
+assert.equal(starts,1)
+assert(music.paused&&approach.loop)
+startMusic()
+assert(music.paused)
+stopApproach()
+assert(approach.paused && approach.currentTime===0 && !music.paused)
+`)(assert)

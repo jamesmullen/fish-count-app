@@ -14,7 +14,7 @@ export function exercise(mode,answer){
   return {left,right:answer-left,sign:'+'}
  }
  if(mode==='subtract'){
-  const right=1+Math.floor(Math.random()*(10-answer))
+  const right=1+Math.floor(Math.random()*(5-answer))
   return {left:right+answer,right,sign:'−'}
  }
  return null
@@ -24,7 +24,11 @@ export function exercise(mode,answer){
 // Choose a common scale so the second group never hints at the answer by size.
 export function equationLayout(w,h,top,bottom,problem,result){
  const unit=h/10
- const height=bottom-top,half=w*.425
+ const height=bottom-top
+ // A 1.12em circle needs space between the schools and above the answer.
+ const signSize=Math.min(w*.105,h*.105,height*.14,76)
+ const half=w*.48-signSize*.6
+ const center=w*.02+half/2
  const signY=top+height*.24,equalY=top+height*.54
  function grid(n,width,height){
   let best={size:0}
@@ -47,11 +51,11 @@ export function equationLayout(w,h,top,bottom,problem,result){
     size:size/unit,direction,hover:true})
   }
  }
- group(problem.left,left,common,w*.232,signY,1)
- group(problem.right,right,common,w*.768,signY,-1)
+ group(problem.left,left,common,center,signY,1)
+ group(problem.right,right,common,w-center,signY,-1)
  if(result>0){
   const answer=grid(result,w*.93,height*.34)
   group(result,answer,Math.min(common*1.36,answer.size),w/2,top+height*.805,1)
  }
- return {slots,signY,equalY,resultY:top+height*.805}
+ return {slots,signSize,signY,equalY,resultY:top+height*.805}
 }

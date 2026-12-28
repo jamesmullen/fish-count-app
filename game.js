@@ -1,3 +1,4 @@
+import {treasure} from './treasure.js'
 import {deck,exercise,equationLayout} from './rounds.js'
 import {playChomp,prepareChomp} from './chomp.js'
 import {greatWhite} from './shark.js'
@@ -31,6 +32,8 @@ const [backdrop,atlas]=await Promise.all(['reef.png','school.png'].map(path=>new
 atlas.colorSpace=T.SRGBColorSpace
 const reef=hybridReef(scene,renderer,reefSource,backdrop),wake=[]
 const shark=greatWhite(scene)
+const chest=treasure(scene,reefSource)
+let celebrating=false
 const fps=document.createElement('output')
 fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
 fps.setAttribute('aria-live','off')
@@ -192,21 +195,26 @@ let mode=null,problem=null,answer=0,order=[],resultAt=0
 let count=0,score=0,mistakes=0,done,bag=[],timer,started=0
 function places(width,height,upper,lower,total,longBody=false){
  const unit=height/10,span=width*.92/unit,H=(lower-upper)/unit
- let best=0,rows=1
- for(let r=1;r<=total;r++){
- const columns=Math.ceil(total/r)
- // Slender bodies can use more rows. Budget a full tail at each screen edge.
- const fit=longBody?Math.min(span/(columns===1?4.65:3.18*columns),H/(1.42*r+.63)):
-  Math.min(span/columns/4.35,H/r/1.98)
- if(fit>best){rows=r;best=fit}
+ // Fill two lanes across a phone before starting another row. Wider
+ // screens can fit more lanes. Always center the last, partial row.
+ const singleLane=longBody&&H/(1.42*total+.63)>=Math.min(span/6.36,1.08,130/unit,width*.19/unit)
+ const minColumns=singleLane?1:Math.min(2,total)
+ const maxColumns=width<height||singleLane?minColumns:total
+ let best=0,columns=minColumns
+ for(let c=minColumns;c<=maxColumns;c++){
+  const rows=Math.ceil(total/c)
+  const fit=longBody?Math.min(span/(c===1?4.65:3.18*c),H/(1.42*rows+.63)):
+   Math.min(span/c/4.35,H/rows/1.98)
+  if(fit>=best){columns=c;best=fit}
  }
+ const rows=Math.ceil(total/columns)
  const size=longBody?Math.min(best,1.08,130/unit,width*.19/unit):
   Math.min(best*.83,.58,62/unit,width*.082/unit)
  const inset=longBody?.315*size:0
- const dy=(H-2*inset)/rows
+ const dy=Math.min((H-2*inset)/rows,size*(longBody?1.42:2.2))
  const result=[]
  for(let row=0;row<rows;row++){
- const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
+ const n=Math.min(columns,total-result.length),dx=span/n
  for(let j=0;j<n;j++){
  // One scale and one mesh. Depth alone determines apparent size.
  const z=(longBody?-3.2:-7)*((result.length*.61803399+.08)%1)
@@ -214,7 +222,7 @@ function places(width,height,upper,lower,total,longBody=false){
  const left=dx*(j-n/2)+(j===0?1.77:.97)*size
  const right=dx*(j+1-n/2)-(j===n-1?1.77:.97)*size
  result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,
-  x:(left+right)/2,y:5-upper/unit-inset-dy*(row+.5),range:(right-left)/2})
+  x:(left+right)/2,y:5-(upper+lower)/(2*unit)+dy*((rows-1)/2-row),range:(right-left)/2})
  }
  }
  return result
@@ -226,10 +234,13 @@ function layout(){
  project(innerWidth,innerHeight)
  renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight)
  reef.resize(innerWidth,innerHeight)
- const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
- const lower=Math.min($('footer').getBoundingClientRect().top-8,innerHeight*.78)
- const longBody=current?.name==='barracuda' && !problem
- const bottom=innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*(longBody?.71:.57))):lower
+ if(celebrating)return
+ // Measure after updating the question and the visible number keys. The
+ // answer pad can occupy one or two rows, depending on range and orientation.
+ const upper=$('header').getBoundingClientRect().bottom+8
+ const lower=$('footer').getBoundingClientRect().top-8
+ const mixedLong=mode==='mixed'&&[current,secondary,third].some(kind=>kind?.name==='barracuda')
+ const longBody=mixedLong||(!problem&&current?.name==='barracuda')
  let slots
  for(const id of ['#equals','#operator','#zeroResult'])$(id).hidden=true
  if(problem){
@@ -240,6 +251,7 @@ function layout(){
   const sign=(id,text,y)=>{
    const el=$(id)
    el.hidden=false;el.textContent=text
+   el.style.setProperty('--sign-size',math.signSize+'px')
    el.style.top=y/innerHeight*100+'%';el.style.left='50%'
   }
   if(mistakes<3){
@@ -247,18 +259,31 @@ function layout(){
    sign('#equals','=',math.equalY)
   }
   if(result===0)sign('#zeroResult','0',math.resultY)
- }else slots=places(innerWidth,innerHeight,upper,bottom,count,longBody)
+ }else{
+  slots=places(innerWidth,innerHeight,upper,lower,count,longBody)
+  if(mixedLong){
+   // Reserve room for the longest swimmer even after a tap swaps slots.
+   // Keep each shorter fish at its usual size and depth for this count.
+   const regular=places(innerWidth,innerHeight,upper,lower,count)
+   slots.forEach((slot,i)=>{
+    const kind=kindAt(i)
+    if(kind?.name==='barracuda')return
+    slot.size=Math.min(slot.size,regular[i].size)
+    slot.z=regular[i].z
+   })
+  }
+ }
  wake.length=0
  for(let i=0;i<count;i++){
   Object.assign(school[i],{hover:false},slots[i],{
-   lower:5-10*lower/innerHeight,trip:null,phase:i*4.31+.32,
+   trip:null,phase:i*4.31+.32,
    speed:Math.PI/(9.5+3.2*((i*.618)%1)),
    forward:new T.Vector3(),bend:0,beat:i*7
   })
   const f=school[i],t=performance.now()*.001
   f.poke=null;f.inBeam=false;f.flash=-1
   f.other=mode==='mixed'&&order[i]>=answer
-  f.kind=f.other?secondary:current
+  f.kind=kindAt(i)
   if(f.hover){
    f.root.position.set(f.x,f.y,f.z)
    continue
@@ -417,9 +442,10 @@ let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
  let t=ms*.001;waterTime.value=t;reef.draw(t,wake)
- const bite=shark.update(t,camera.aspect,chomp,()=>over.showModal())
+ chest.draw(t,camera.aspect)
+ const bite=shark.update(t,camera.aspect,chomp,showLoss)
  glints.setDrawRange(0,0)
- fish.count=otherFish.count=0
+ fish.count=otherFish.count=thirdFish.count=0
  school.slice(0,count).forEach((f,i)=>{
  const {root,size}=f
  if(f.hover){
@@ -453,13 +479,13 @@ function animate(ms){
   }
   f.nextBreath=t+2+random()*(4+count)
  }
- const batch=f.other?otherFish:fish
+ const batch=!f.other?fish:threeKinds&&f.kind===third?thirdFish:otherFish
  const index=batch.count++
  batch.setMatrixAt(index,root.matrix)
  batch.geometry.attributes.beat.setX(index,f.beat)
  batch.geometry.attributes.bend.setX(index,f.bend)
  })
- for(const batch of [fish,otherFish]){
+ for(const batch of [fish,otherFish,thirdFish]){
   if(bite?.gone)batch.count=0
   batch.visible=batch.count>0
   if(!batch.visible)continue
@@ -492,7 +518,58 @@ function updateSound(){
  reflect('sound',enabled)
  $('#waves').setAttribute('d',enabled?'M15 8Q19 12 15 16M18 5Q25 12 18 19':'M15 9L22 16M22 9L15 16')
 }
+const approach=new Audio('patrol.mp3')
+let approaching=false
+approach.volume=.48
+approach.loop=true
+function stopApproach(resume=true){
+ if(!approaching)return
+ approaching=false
+ approach.pause?.()
+ approach.currentTime=0
+ if(resume)startMusic()
+}
+
+function playApproach(){
+ approaching=true
+ if(!playing)return
+ music.pause()
+ approach.play().catch(e=>{if(e.name!=="AbortError")stopApproach()})
+}
+let endingTrack=false,lossBuffer,lossSource
+function prepareLoss(){
+ if(!playing||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ lossBuffer??=fetch('game-over.mp3').then(r=>r.arrayBuffer())
+  .then(data=>ctx.decodeAudioData(data)).catch(()=>{lossBuffer=null})
+}
+function showLoss(){
+ stopApproach(false)
+ over.showModal()
+ if(!playing||!lossBuffer)return
+ endingTrack=true
+ music.pause()
+ lossBuffer.then(buffer=>{
+  if(!endingTrack||!playing||!buffer)return
+  lossSource=ctx.createBufferSource()
+  lossSource.buffer=buffer
+  const gain=ctx.createGain()
+  gain.gain.value=.55
+  lossSource.connect(gain).connect(ctx.destination)
+  lossSource.start()
+ })
+}
+function resumeReef(){
+ if(!endingTrack)return
+ endingTrack=false
+ lossSource?.stop()
+ lossSource=null
+ startMusic()
+}
 function startMusic(){
+ if(endingTrack)return
+ if(approaching){if(playing&&approach.paused)playApproach();return}
  if(playing&&music.paused)music.play().catch(error=>{
  if(error.name==='NotSupportedError'){playing=false;reflect('music',false)}
  })
@@ -503,7 +580,7 @@ document.addEventListener('click',event=>{
 },true)
 $('#music').onclick=()=>{
  playing=!playing;reflect('music',playing)
- if(playing)startMusic();else music.pause()
+ if(playing)startMusic();else {approach.pause();music.pause();discovery.pause();victory.pause()}
 }
 // A filtered rush of water under three short air-pocket chirps.
 let waterNoise
@@ -546,22 +623,27 @@ function chomp(){
  ctx.resume()
  playChomp(ctx)
 }
+let missBuffer
+function prepareMiss(){
+ if(!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ missBuffer??=fetch('miss.mp3').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data)).catch(()=>{missBuffer=null})
+}
 function mistakeSound(){
  if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext()
  ctx.resume()
- // Two short falling buzzes with a softer, lower second response.
- for(const [delay,from,to] of [[0,305,213],[.145,217,115]]){
-  const at=ctx.currentTime+delay,o=ctx.createOscillator(),g=ctx.createGain()
-  o.type='triangle'
-  o.frequency.setValueAtTime(from,at)
-  o.frequency.exponentialRampToValueAtTime(to,at+.16)
-  g.gain.setValueAtTime(0,at)
-  g.gain.linearRampToValueAtTime(.13,at+.009)
-  g.gain.exponentialRampToValueAtTime(.001,at+.205)
-  o.connect(g).connect(ctx.destination)
-  o.start(at);o.stop(at+.21)
- }
+ prepareMiss()
+ const question=started
+ missBuffer.then(buffer=>{
+  if(!buffer||!enabled||question!==started||!mode)return
+  const sound=ctx.createBufferSource(),gain=ctx.createGain()
+  sound.buffer=buffer
+  gain.gain.value=.7
+  sound.connect(gain).connect(ctx.destination)
+  sound.start()
+ })
 }
 function pop(freq,delay=0){
  if(!enabled)return
@@ -572,8 +654,8 @@ function pop(freq,delay=0){
  o.connect(g).connect(ctx.destination);o.start(s);o.stop(s+.21)
 }
 $('#sound').onclick=()=>{
- enabled=!enabled;updateSound()
- if(enabled)pop(480)
+ enabled=!enabled;if(!enabled)sparkleBus?.disconnect();updateSound()
+ if(enabled){prepareMiss();pop(480)}
  else ctx?.suspend()
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
@@ -583,12 +665,21 @@ const uniforms=fish.material.uniforms
 uniforms.markings={value:atlas}
 uniforms.textured={value:false}
 uniforms.slender={value:false}
+function extraBatch(){
 const otherMaterial=fish.material.clone()
 otherMaterial.uniforms={...uniforms,textured:{value:false},slender:{value:false},tailSwing:{value:.63}}
 const otherFish=new T.InstancedMesh(original,otherMaterial,20)
 otherFish.frustumCulled=false
 otherFish.instanceMatrix.setUsage(T.DynamicDrawUsage)
 scene.add(otherFish)
+ return otherFish
+}
+const otherFish=extraBatch(),thirdFish=extraBatch()
+let third=null,threeKinds=false
+function kindAt(i){
+ if(mode!=="mixed"||order[i]<answer)return current
+ return threeKinds&&(order[i]-answer)%2?third:secondary
+}
 let previousKind=-1,kinds=[],secondary=null
 function configure(batch,k){
  const entry=species[k]??null,u=batch.material.uniforms
@@ -605,16 +696,98 @@ function chooseSpecies(){
  if(mode==='mixed'){
   const k=(previousKind+1+Math.floor(random()*species.length))%(species.length+1)
   secondary=configure(otherFish,k)
+  third=null
+  threeKinds=random()<.4
+  if(threeKinds){
+   const choices=Array.from({length:species.length+1},(_,i)=>i).filter(i=>i!==k&&i!==previousKind)
+   third=configure(thirdFish,choices[Math.floor(random()*choices.length)])
+  }
  }
 }
+const answerRanges={
+ count:[1,10],small:[1,5],large:[5,10],add:[2,5],subtract:[0,4]
+}
+let bounds,completed,goal
+function showProgress(){
+ $('#completed').textContent=completed+'/'+goal
+ $('#progress').setAttribute('aria-label',completed+' of '+goal+' questions completed')
+}
+const discovery=new Audio("discovery.mp3")
+discovery.volume=.5
+function stopDiscovery(){
+ discovery.pause?.()
+ discovery.currentTime=0
+}
+const victory=new Audio('victory.mp3?v=3')
+victory.volume=.56
+let sparkleBus
+function sparkleSound(delay){
+ if(!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ sparkleBus=ctx.createGain()
+ sparkleBus.connect(ctx.destination)
+ const start=ctx.currentTime+delay
+ for(const [i,hz] of [1480,2210,1830,3180,2560,3910,2930,4360].entries()){
+  const osc=ctx.createOscillator(),env=ctx.createGain(),at=start+i*.093+.024*sin(i*4)
+  osc.frequency.value=hz
+  env.gain.setValueAtTime(0,at)
+  env.gain.linearRampToValueAtTime(.047-i*.003,at+.004)
+  env.gain.exponentialRampToValueAtTime(.0001,at+.49)
+  osc.connect(env).connect(sparkleBus)
+  osc.start(at);osc.stop(at+.5)
+ }
+}
+const unlock=$('#unlock')
+unlock.onclick=()=>{
+ if(!celebrating||unlock.hidden)return
+ unlock.hidden=true
+ stopDiscovery()
+ sparkleSound(chest.open(performance.now()*.001)+.37)
+ $('#result').textContent=goal+' of '+goal+' complete · '+score+(score===1?' star':' stars')
+ $('#again').hidden=$('#menuReturn').hidden=false
+ $('#again').focus()
+ if(playing)victory.play().catch(()=>{})
+}
+function leaveVictory(){
+ if(!celebrating)return
+ celebrating=false
+ sparkleBus?.disconnect();sparkleBus=null
+ victory.pause?.()
+ victory.currentTime=0
+ chest.hide()
+ over.removeAttribute('data-win')
+ unlock.hidden=true
+ stopDiscovery()
+ $('#again').hidden=$('#menuReturn').hidden=false
+}
+function advance(){
+ if(!done||next.hidden||over.open)return
+ if(completed<goal)return round()
+ clearTimeout(timer)
+ celebrating=true
+ count=0
+ wake.length=0
+ for(const id of ['#equals','#operator','#zeroResult'])$(id).hidden=true
+ chest.show(performance.now()*.001)
+ endingTrack=true
+ music.pause?.()
+ if(playing)discovery.play().catch(()=>{})
+ over.setAttribute('data-win','')
+ $('#again').hidden=$('#menuReturn').hidden=true
+ unlock.hidden=false
+ $('.crosses').hidden=true
+ $('#ending').textContent='You win!'
+ $('#result').textContent='Tap the chest to open it'
+ over.showModal()
+ unlock.focus()
+}
 function round(){
- shark.reset()
+ stopApproach();shark.reset()
  mistakes=0
  clearTimeout(timer);done=false;started=performance.now()
- if(!bag.length){
-  const bounds=mode==='subtract'?[0,9]:mode==='add'?[2,10]:[1,10]
-  bag=deck(...bounds,answer)
- }
+ const [min,max]=bounds
+ if(!bag.length)bag=deck(min,max,answer)
  answer=bag.pop()
  problem=exercise(mode,answer)
  count=answer
@@ -623,9 +796,12 @@ function round(){
   order=deck(0,count-1,-1)
  }
  next.hidden=true;pad.hidden=false
- for(const [index,b] of Array.from(pad.children).entries()){
+ // Keep 1 as a possible guess for addition, even with two positive operands.
+ const first=mode==='add'?1:min
+ pad.setAttribute('data-keys',max-first+1)
+ for(const b of pad.children){
   b.disabled=false
-  b.hidden=index===10?mode!=='subtract':index===9&&mode==='subtract'
+  b.hidden=+b.textContent<first||+b.textContent>max
  }
  chooseSpecies()
  if(mode==='mixed'){
@@ -643,18 +819,26 @@ function pick(n,b){
   mistakes++
   mistakeSound()
   if(mistakes===2){
+   prepareLoss()
+   playApproach()
    shark.warn(performance.now()*.001)
    if(enabled&&ctx)prepareChomp(ctx)
   }
   if(mistakes<3)return
   done=true
+  $('.crosses').hidden=false
+  $('#ending').textContent='Game over'
   $('#result').textContent='Answer: '+answer+' · '+score+(score===1?' star':' stars')
   $('#operator').hidden=$('#equals').hidden=true
+  prepareLoss()
   shark.strike(performance.now()*.001)
   return
  }
- shark.reset()
+ stopApproach();shark.reset()
  done=true;pad.hidden=true;next.hidden=false
+ completed++
+ showProgress()
+ next.textContent=completed===goal?'Finish':'Next →'
  prompt.removeAttribute('data-target')
  if(problem){
   prompt.textContent=problem.left+' '+problem.sign+' '+problem.right+' = '+answer
@@ -663,19 +847,39 @@ function pick(n,b){
  }else prompt.textContent='Yes! '+answer+' '+(current?(answer===1?current.name:current.plural):'clownfish')+'!'
  if(!mistakes)$('#stars').textContent=++score
  ;[430,620,880].forEach((f,i)=>pop(f,.13*i))
- timer=setTimeout(round,4200)
+ timer=setTimeout(advance,4200)
 }
 for(const i of [1,2,3,4,5,6,7,8,9,10,0]){
  let b=document.createElement('button');b.textContent=i;b.onclick=()=>pick(i,b);pad.append(b)
 }
-next.onclick=round
+next.onclick=advance
+let mixedMenu=false
+function showRanges(open,mixed=false){
+ mixedMenu=mixed
+ $('#games').hidden=open
+ $('#ranges').hidden=!open
+ $('#fullRange').hidden=mixed
+ $('#menuPrompt').textContent=!open?'Choose a game':mixed?'Mixed fish · Count one kind':'Choose a counting range'
+ if(open)$('#ranges button').focus()
+}
+$('#chooseCount').onclick=()=>showRanges(true)
+$('#chooseMixed').onclick=()=>showRanges(true,true)
+$('#back').onclick=()=>{
+ const origin=mixedMenu?'#chooseMixed':'#chooseCount'
+ showRanges(false)
+ $(origin).focus()
+}
 function selectMode(value){
+ leaveVictory()
  clearTimeout(timer)
- mode=value;shark.reset()
+ bounds=answerRanges[value]
+ mode=mixedMenu&&value?'mixed':value
+ stopApproach();shark.reset()
  $('#modes').hidden=!!mode
  $('header').hidden=$('footer').hidden=!mode
  if(mode)restart()
  else{
+  showRanges(false)
   problem=null;count=0;done=false
   layout()
  }
@@ -683,16 +887,23 @@ function selectMode(value){
 for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>selectMode(b.dataset.mode)
 $('#home').onclick=()=>selectMode(null)
 function restart(){
+ leaveVictory()
+ prepareMiss()
+ resumeReef()
  if(over.open)over.close()
+ completed=0
+ goal=Math.min(5,bounds[1]-bounds[0]+1)
+ showProgress()
  $('#stars').textContent=score=0
  bag=[]
  round()
 }
+$('#menuReturn').onclick=()=>{over.close();resumeReef();selectMode(null)}
 over.oncancel=e=>e.preventDefault()
 $('#again').onclick=$('#reset').onclick=restart
 window.onkeydown=e=>{
  if(!mode||e.repeat||over.open)return
  if(/^\d$/.test(e.key))pad.children[(+e.key||(mode==='subtract'?11:10))-1].click()
- if(done&&!next.hidden&&e.key==='Enter'){e.preventDefault();round()}
+ if(done&&!next.hidden&&e.key==='Enter'){e.preventDefault();advance()}
 }
 document.fonts.ready.then(layout);selectMode(null);renderer.setAnimationLoop(animate)

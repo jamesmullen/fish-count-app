@@ -68,28 +68,21 @@ vec3 garden(vec2 p){
   float fade=smoothstep(540.,602.,p.y)*(1.-smoothstep(881.,925.,p.y))
              *(1.-smoothstep(359.,420.,p.x));
   vec3 water=fetchArt(vec2(375.+.12*p.x,p.y));
-  water*=mix(vec3(.90,.88,.94),vec3(1.),smoothstep(0.,390.,p.x));
-  // Broad chipped lip, a shallow upper plane and two receding faces.
+  float haze=smoothstep(0.,390.,p.x);
+  water*=mix(vec3(.85,.79,.91),vec3(1.),haze);
+  // Fade the distant cliff diagonally into the open channel.
+  water-=vec3(.001,.051,.056)*(1.-smoothstep(563.,662.,p.y-.18*p.x))*(1.-haze);
+  // Match the distant cliffs with one cool top plane and a shaded face.
+  // Keep this silhouette in sync with the shark's occlusion mask.
   float x=p.x;
   float top=702.+.207*x+.15*max(0.,x-83.)+.36*max(0.,x-139.);
   float rim=min(738.+.285*x,757.+.039*x);
   float bottom=min(909.-.78*x,958.-1.21*x);
   float shape=min(min(p.y-top,bottom-p.y),157.-x);
-  float face=smoothstep(756.,877.,p.y);
-  vec3 rock=mix(vec3(.008,.255,.375),vec3(.01,.286,.407),face);
-  rock-=vec3(.004,.035,.039)*smoothstep(823.,826.,p.y+.43*x);
-  rock+=vec3(.006,.022,.028)*smoothstep(80.,83.,x-.83*(p.y-765.));
   float across=clamp(x/157.,0.,1.);
-  vec3 cap=mix(vec3(.025,.34,.45),vec3(.19,.54,.60),across);
-  cap-=vec3(.046,.059,.055)*smoothstep(713.,715.,p.y-.39*x);
-  cap+=vec3(.063,.076,.062)*smoothstep(747.,749.,p.y-.103*x)*across;
-  // Soft occlusion below the overhang and blue bounce on the angled face.
-  float lip=max(0.,p.y-rim);
-  rock-=vec3(.004,.056,.071)*exp(-.06*lip)*(1.-.45*across);
-  rock+=vec3(.009,.044,.055)*across*smoothstep(780.,840.,p.y+.36*x);
-  cap+=vec3(.043,.072,.068)*exp(-.00045*(x-110.)*(x-110.)-.007*(p.y-rim+5.)*(p.y-rim+5.));
-  rock=mix(rock,cap,1.-smoothstep(rim-1.,rim+1.,p.y));
-  rock=mix(rock,water,.26+.09*face);
+  vec3 cap=water+vec3(.004,.032,.038)*(.78+.22*across);
+  vec3 side=water-vec3(.002,.054,.070)*(1.-.32*across);
+  vec3 rock=mix(cap,side,smoothstep(rim-1.,rim+1.,p.y));
   c=mix(c,mix(water,rock,smoothstep(-1.4,1.4,shape)),fade);
  }
  bool left=p.x<235.&&p.y>890.&&p.y<1265.;
