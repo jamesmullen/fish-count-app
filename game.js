@@ -1,3 +1,4 @@
+import {greatWhite} from './shark.js'
 import {species,buildSpecies} from './school.js'
 import {hybridReef} from './hybrid.js'
 import reefSource from './reef.glsl'
@@ -27,6 +28,7 @@ document.body.append(renderer.domElement)
 const [backdrop,atlas]=await Promise.all(['reef.png','school.png'].map(path=>new T.TextureLoader().loadAsync(path)))
 atlas.colorSpace=T.SRGBColorSpace
 const reef=hybridReef(scene,renderer,reefSource,backdrop),wake=[]
+const shark=greatWhite(scene)
 const fps=document.createElement('output')
 fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
 fps.setAttribute('aria-live','off')
@@ -189,23 +191,27 @@ function places(width,height,upper,lower,total,longBody=false){
  const unit=height/10,span=width*.92/unit,H=(lower-upper)/unit
  let best=0,rows=1
  for(let r=1;r<=total;r++){
- const fit=Math.min(span/Math.ceil(total/r)/4.35,H/r/(longBody?1.91:1.98))
+ const columns=Math.ceil(total/r)
+ // Slender bodies can use more rows. Budget a full tail at each screen edge.
+ const fit=longBody?Math.min(span/(columns===1?4.65:3.18*columns),H/(1.42*r+.63)):
+  Math.min(span/columns/4.35,H/r/1.98)
  if(fit>best){rows=r;best=fit}
  }
- const size=longBody?Math.min(best*.97,.78,84/unit,width*.115/unit):
+ const size=longBody?Math.min(best,1.08,130/unit,width*.19/unit):
   Math.min(best*.83,.58,62/unit,width*.082/unit)
- const dy=H/rows
+ const inset=longBody?.315*size:0
+ const dy=(H-2*inset)/rows
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
  for(let j=0;j<n;j++){
  // One scale and one mesh. Depth alone determines apparent size.
- const z=-7*((result.length*.61803399+.08)%1)
+ const z=(longBody?-3.2:-7)*((result.length*.61803399+.08)%1)
  // Extend only the ends facing another fish. Keep the outer screen clearance.
  const left=dx*(j-n/2)+(j===0?1.77:.97)*size
  const right=dx*(j+1-n/2)-(j===n-1?1.77:.97)*size
  result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,
-  x:(left+right)/2,y:5-upper/unit-dy*(row+.5),range:(right-left)/2})
+  x:(left+right)/2,y:5-upper/unit-inset-dy*(row+.5),range:(right-left)/2})
  }
  }
  return result
@@ -219,7 +225,9 @@ function layout(){
  reef.resize(innerWidth,innerHeight)
  const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
  const lower=Math.min($('footer').getBoundingClientRect().top-8,innerHeight*.78)
- const slots=places(innerWidth,innerHeight,upper,innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*.57)):lower,count,current?.name==='barracuda')
+ const longBody=current?.name==='barracuda'
+ const bottom=innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*(longBody?.71:.57))):lower
+ const slots=places(innerWidth,innerHeight,upper,bottom,count,longBody)
  wake.length=0
  for(let i=0;i<count;i++){
   Object.assign(school[i],slots[i],{
@@ -363,7 +371,7 @@ function swim(f,t,dt){
  f.beat+=dt*(current?.rate??1)*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
 }
 window.addEventListener('pointerdown',event=>{
- if(event.target.closest('button,header,footer'))return
+ if((done&&mistakes===3)||event.target.closest('button,header,footer'))return
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
  const group=school.slice(0,count)
  const hit=group.slice().sort((a,b)=>b.root.position.z-a.root.position.z).find(f=>{
@@ -381,18 +389,24 @@ let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
  let t=ms*.001;waterTime.value=t;reef.draw(t,wake)
+ const bite=shark.update(t,camera.aspect,chomp,()=>over.showModal())
  glints.setDrawRange(0,0)
  school.slice(0,count).forEach((f,i)=>{
  const {root,size}=f
  swim(f,t,dt)
  root.scale.setScalar(size*Math.min(1,Math.max(.1,(ms-started)/390+.15)))
+ if(bite){
+  root.position.x*=1-bite.pull
+  root.position.y=T.MathUtils.lerp(root.position.y,bite.y,bite.pull)
+  root.scale.multiplyScalar(Math.max(.001,bite.scale))
+ }
  root.updateMatrix()
  // Unproject the centre only. The mesh itself is never scaled by depth.
  const depthFactor=(20-root.position.z)/20
  root.matrix.elements[12]*=depthFactor
  root.matrix.elements[13]*=depthFactor
- glint(f,t)
- if(t>=(f.nextBreath??0)){
+ if(!bite)glint(f,t)
+ if(!bite&&t>=(f.nextBreath??0)){
   if(f.nextBreath&&!f.trip){
    mouth.set(current?1.1:1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
    reef.bubble(.5+.5*mouth.x,.5+.5*mouth.y,t)
@@ -403,7 +417,7 @@ function animate(ms){
  fish.geometry.attributes.beat.setX(i,f.beat)
  fish.geometry.attributes.bend.setX(i,f.bend)
  })
- fish.count=count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true;fish.geometry.attributes.bend.needsUpdate=true
+ fish.count=bite?.gone?0:count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true;fish.geometry.attributes.bend.needsUpdate=true
  if(glints.drawRange.count)anchors.needsUpdate=pulses.needsUpdate=true
  renderer.render(scene,camera)
  frames++
@@ -477,6 +491,34 @@ function dartSound(z){
   o.start(at);o.stop(at+.11)
  }
 }
+// One wet snap: a short filtered crack over a descending jaw thump.
+function chomp(){
+ if(!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ const t=ctx.currentTime
+ const noise=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.19),ctx.sampleRate)
+ const data=noise.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=random()*2-1
+ const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),snap=ctx.createGain()
+ src.buffer=noise
+ filter.type='lowpass'
+ filter.frequency.setValueAtTime(4100,t)
+ filter.frequency.exponentialRampToValueAtTime(210,t+.14)
+ snap.gain.setValueAtTime(0,t)
+ snap.gain.linearRampToValueAtTime(.56,t+.007)
+ snap.gain.exponentialRampToValueAtTime(.001,t+.17)
+ src.connect(filter).connect(snap).connect(ctx.destination)
+ src.start(t)
+ const jaw=ctx.createOscillator(),g=ctx.createGain()
+ jaw.frequency.setValueAtTime(285,t)
+ jaw.frequency.exponentialRampToValueAtTime(58,t+.21)
+ g.gain.setValueAtTime(0,t)
+ g.gain.linearRampToValueAtTime(.29,t+.014)
+ g.gain.exponentialRampToValueAtTime(.001,t+.31)
+ jaw.connect(g).connect(ctx.destination)
+ jaw.start(t);jaw.stop(t+.32)
+}
 function mistakeSound(){
  if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext()
@@ -514,11 +556,17 @@ const uniforms=fish.material.uniforms
 uniforms.markings={value:atlas}
 uniforms.textured={value:false}
 uniforms.slender={value:false}
-let previousKind=-1
+let previousKind=-1,kinds=[]
 function chooseSpecies(){
- // Independently choose a species, excluding the previous round.
- let k=Math.floor(random()*(species.length+(previousKind<0?1:0)))
- if(previousKind>=0&&k>=previousKind)k++
+ if(!kinds.length){
+  kinds=Array.from({length:species.length+1},(_,i)=>i)
+  for(let i=kinds.length-1;i>0;i--){
+   const j=Math.floor(random()*(i+1))
+   ;[kinds[i],kinds[j]]=[kinds[j],kinds[i]]
+  }
+  if(kinds.at(-1)===previousKind)kinds.reverse()
+ }
+ const k=kinds.pop()
  previousKind=k
  current=species[k]??null
  fish.geometry=meshes[k]??original
@@ -527,6 +575,7 @@ function chooseSpecies(){
  uniforms.tailSwing.value=current?.tail??.63
 }
 function round(){
+ shark.reset()
  mistakes=0
  clearTimeout(timer);done=false;started=performance.now()
  if(!bag.length){
@@ -547,12 +596,14 @@ function pick(n,b){
   b.disabled=true
   mistakes++
   mistakeSound()
+  if(mistakes===2)shark.warn(performance.now()*.001)
   if(mistakes<3)return
   done=true
   $('#result').textContent='Answer: '+count+' · '+score+(score===1?' star':' stars')
-  over.showModal()
+  shark.strike(performance.now()*.001)
   return
  }
+ shark.reset()
  done=true;pad.hidden=true;next.hidden=false
  prompt.textContent='Yes! '+count+' '+(current?(count===1?current.name:current.plural):'clownfish')+'!'
  if(!mistakes)$('#stars').textContent=++score
@@ -574,6 +625,6 @@ $('#again').onclick=$('#reset').onclick=restart
 window.onkeydown=e=>{
  if(e.repeat||over.open)return
  if(/^\d$/.test(e.key))pad.children[(+e.key||10)-1].click()
- if(done&&e.key==='Enter'){e.preventDefault();round()}
+ if(done&&!next.hidden&&e.key==='Enter'){e.preventDefault();round()}
 }
 document.fonts.ready.then(layout);round();renderer.setAnimationLoop(animate)

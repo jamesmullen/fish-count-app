@@ -68,7 +68,7 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
 }
 console.log('240 projected layouts passed')
 const checkTap=new Function('T','assert','places',`
-const current=null
+const current=null,done=false,mistakes=0
 const {sin,cos,PI,random}=Math
 for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],[844,390]]){
  let callback,heard=0,school,count,clock
@@ -159,9 +159,9 @@ const soundTest=new Function('assert','saved',`
  ${part('function preference','function reflect')}
  let enabled=preference('sound')
  ${part('let waterNoise','function pop')}
- dartSound(3);dartSound(-2);mistakeSound()
- assert.equal(starts,saved==='false'?0:10)
- assert.equal(buffers,saved==='false'?0:1)
+ dartSound(3);dartSound(-2);mistakeSound();chomp()
+ assert.equal(starts,saved==='false'?0:12)
+ assert.equal(buffers,saved==='false'?0:2)
 `)
 for(const saved of [null,'true','false'])soundTest(assert,saved)
 console.log('Tap sound scheduling and saved mute passed')
