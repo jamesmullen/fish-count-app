@@ -34,11 +34,14 @@ const reef=hybridReef(scene,renderer,reefSource,backdrop),wake=[]
 const shark=greatWhite(scene)
 const chest=treasure(scene,reefSource)
 let celebrating=false
-const fps=document.createElement('output')
-fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
-fps.setAttribute('aria-live','off')
-document.body.append(fps)
-let frames=0,since=performance.now()
+const localStats=['localhost','127.0.0.1','[::1]'].includes(window.location?.hostname)
+const fps=localStats?document.createElement('output'):null
+if(fps){
+ fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
+ fps.setAttribute('aria-live','off')
+ document.body.append(fps)
+}
+let frames=0,since=0
 const waterTime={value:0}
 const sun=new T.Vector3(...direction())
 function makeFish(){
@@ -496,6 +499,8 @@ function animate(ms){
  }
  if(glints.drawRange.count)anchors.needsUpdate=pulses.needsUpdate=true
  renderer.render(scene,camera)
+ if(!fps)return
+ if(!since)since=ms
  frames++
  const elapsed=ms-since
  if(elapsed>=1000){

@@ -191,7 +191,7 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 #unlock:focus-visible{outline:2px solid #fff9;outline-offset:-4px}
 #over[data-win] #again,#over[data-win] #menuReturn{display:inline-flex;margin:3vh 5px 0;height:clamp(36px,6vh,52px);font-size:clamp(16px,4vh,22px);padding:0 20px}
 #over[data-win] #menuReturn{background:#073e69cc}
-.hint{display:grid;place-items:center;border:1px solid #adf3f3;border-radius:50%;width:1.18em;height:1.18em;font-size:.77em;color:#d6ffff;margin-left:2px}
+.score>.hint{display:block;flex:none;width:clamp(26px,7.7vw,32px);height:auto;margin-left:3px;color:#d6ffff}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #scoreGuide{width:min(90vw,360px);box-sizing:border-box;padding:22px;font-size:18px;line-height:1.3}
 #scoreGuide h2{font-size:26px;margin:0}
@@ -199,7 +199,11 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 #scoreGuide strong{display:block;font:inherit;color:#ffdb47}
 #scoreGuide p+p strong{color:#80f8df}
 #closeGuide{margin:auto;background:#ffdd57;color:#073e69;height:44px;padding:0 28px}
-@media(max-width:390px){.tools button{min-width:clamp(36px,13vw,51px);height:clamp(36px,13vw,51px)}.score{padding:0 6px;gap:2px;height:clamp(36px,13vw,51px)}}
+@media(max-width:450px){
+ header{--control:clamp(36px,12vw,54px)}
+ .tools button{min-width:var(--control);height:var(--control)}
+ .score{padding:0 6px;gap:2px;height:var(--control)}
+}
 #winStars{display:none}
 #over[data-win] #winStars{display:flex;justify-content:center;gap:min(2vw,12px);margin:1.5vh auto}
 #winStars svg{width:min(14vw,9vh,76px);height:min(14vw,9vh,76px);overflow:visible;stroke-linejoin:round}
@@ -313,7 +317,10 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
  </div>
 </section>
 <header hidden><button class=score id=scoreHelp aria-haspopup="dialog" aria-controls="scoreGuide" title="How scoring works"><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span>
-<span id=progress role=status><svg aria-hidden=true viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id=completed></span></span><span class=hint aria-hidden=true>?</span><span class=sr>How scoring works</span></button>
+<span id=progress role=status><svg aria-hidden=true viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id=completed></span></span><svg class=hint aria-hidden="true" viewBox="0 0 32 32">
+<circle cx="16" cy="16" r="14.6" fill="#075071" stroke="#adf3f3" stroke-width="1.8"/>
+<path d="M10.9 11.9C11.1 6.1 21.1 5.9 21.1 11.5C21.1 15.8 16 15.1 16 18.5" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" fill="none"/>
+<circle cx="16" cy="23" r="1.95"/></svg><span class=sr>How scoring works</span></button>
 <h1 aria-live=polite>How many clownfish?</h1>
 <div class=tools><button id=home aria-label="Choose a game" title="Choose a game"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 11Q1.4 10 2.4 9.2L10.6 2.5Q12 1.4 13.4 2.5L21.6 9.2Q22.6 10 22 11Q21.5 11.5 20 11.5V19Q20 21 18 21H14V15H10V21H6Q4 21 4 19V11.5Q2.5 11.5 2 11"/></svg></button><button id=reset aria-label="Restart game">↻</button><button id=music aria-label="Music" title="Music" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M9 5 21 2V16a4 3 0 1 1-2-2.6V7L11 9V18a4 3 0 1 1-2-2.6Z"/><path id=mute stroke="#073e69" stroke-width="5" d="M2 2L22 22"/><path id=slash stroke="white" stroke-width="2" d="M2 2L22 22"/></svg></button><button id=sound aria-label="Sound effects" title="Sound effects" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
 <div class=math id=operator hidden>+</div>
@@ -337,4 +344,4 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 <button id=again autofocus>Play again</button>
 <button id=menuReturn>Home</button>
 </dialog>
-<script type=module src=game.js?v=58></script></html>
+<script type=module src=game.js?v=59></script></html>

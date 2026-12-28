@@ -332,3 +332,6 @@ return (async()=>{
 })()
 `)(assert)
 console.log('Interrupted audio, effects-muted chest music and early open passed')
+const statsEnabled=new Function('window',part('const localStats=', 'const fps=')+'return localStats')
+for(const hostname of ['localhost','127.0.0.1','[::1]'])assert(statsEnabled({location:{hostname}}))
+assert(!statsEnabled({location:{hostname:'play-reef-count.resolutebook32.chatgpt.site'}}))
