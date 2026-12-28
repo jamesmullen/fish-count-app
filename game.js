@@ -92,7 +92,7 @@ function makeFish(){
  fragmentShader:shafts+`
  varying vec2 mapped;
  uniform sampler2D markings;
- uniform bool textured;
+ uniform bool textured,slender;
  uniform vec3 sun;uniform float time;
  varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
@@ -120,8 +120,18 @@ function makeFish(){
   c+=shoulder*(.24+ray*1.38)*vec3(1.,.68,.24)*smoothstep(.06,.52,base.r);
   vec2 underFin=(p.xy-vec2(.1,-.17))*vec2(3.9,7.);
   c*=1.-.38*exp(-dot(underFin,underFin))*(1.-smoothstep(.33,.43,abs(p.z)));
-  // The painted fins already carry ambient occlusion.
-  if(textured)c=mix(c,base,.34);
+  if(textured){
+   // Keep the pattern legible in shadow. Focus overhead light on the
+   // round shoulder independently of the hue of the painted markings.
+   float heightScale=slender?2.45:1.;
+   float facing=smoothstep(.05,.88,d);
+   vec2 delta=(vec2(p.x,p.y*heightScale)-vec2(.26,.38))*vec2(1.9,3.55);
+   float focus=exp(-dot(delta,delta))*facing;
+   float pigmentLight=smoothstep(.015,.28,max(max(base.r,base.g),base.b));
+   c=mix(c,base,.085);
+   c*=mix(.82,1.24,smoothstep(-.1,.91,d));
+   c+=pigmentLight*focus*(.36+.68*ray)*vec3(1.,.84,.56);
+  }
   c*=1.-.23*haze;
   gl_FragColor=vec4(mix(c,vec3(.008,.21,.29),.14*haze),1.);
   #include <colorspace_fragment>
@@ -175,14 +185,16 @@ function glint(f,t){
 }
 const school=Array.from({length:10},()=>({root:new T.Object3D()}))
 let count=0,score=0,mistakes=0,done,bag=[],timer,started=0
-function places(width,height,upper,lower,total){
+function places(width,height,upper,lower,total,longBody=false){
  const unit=height/10,span=width*.92/unit,H=(lower-upper)/unit
  let best=0,rows=1
  for(let r=1;r<=total;r++){
- const fit=Math.min(span/Math.ceil(total/r)/4.35,H/r/1.98)
+ const fit=Math.min(span/Math.ceil(total/r)/4.35,H/r/(longBody?1.91:1.98))
  if(fit>best){rows=r;best=fit}
  }
- const size=Math.min(best*.83,.58,62/unit,width*.082/unit),dy=H/rows
+ const size=longBody?Math.min(best*.97,.78,84/unit,width*.115/unit):
+  Math.min(best*.83,.58,62/unit,width*.082/unit)
+ const dy=H/rows
  const result=[]
  for(let row=0;row<rows;row++){
  const n=Math.ceil((total-result.length)/(rows-row)),dx=span/n
@@ -190,8 +202,8 @@ function places(width,height,upper,lower,total){
  // One scale and one mesh. Depth alone determines apparent size.
  const z=-7*((result.length*.61803399+.08)%1)
  // Extend only the ends facing another fish. Keep the outer screen clearance.
- const left=dx*(j-n/2)+(j===0?1.77:1.25)*size
- const right=dx*(j+1-n/2)-(j===n-1?1.77:1.25)*size
+ const left=dx*(j-n/2)+(j===0?1.77:.97)*size
+ const right=dx*(j+1-n/2)-(j===n-1?1.77:.97)*size
  result.push({size,z,upper:5-upper/unit,lower:5-lower/unit,
   x:(left+right)/2,y:5-upper/unit-dy*(row+.5),range:(right-left)/2})
  }
@@ -207,7 +219,7 @@ function layout(){
  reef.resize(innerWidth,innerHeight)
  const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
  const lower=Math.min($('footer').getBoundingClientRect().top-8,innerHeight*.78)
- const slots=places(innerWidth,innerHeight,upper,innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*.57)):lower,count)
+ const slots=places(innerWidth,innerHeight,upper,innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*.57)):lower,count,current?.name==='barracuda')
  wake.length=0
  for(let i=0;i<count;i++){
   Object.assign(school[i],slots[i],{
@@ -465,6 +477,23 @@ function dartSound(z){
   o.start(at);o.stop(at+.11)
  }
 }
+function mistakeSound(){
+ if(!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ // Two short falling buzzes with a softer, lower second response.
+ for(const [delay,from,to] of [[0,305,213],[.145,217,115]]){
+  const at=ctx.currentTime+delay,o=ctx.createOscillator(),g=ctx.createGain()
+  o.type='triangle'
+  o.frequency.setValueAtTime(from,at)
+  o.frequency.exponentialRampToValueAtTime(to,at+.16)
+  g.gain.setValueAtTime(0,at)
+  g.gain.linearRampToValueAtTime(.13,at+.009)
+  g.gain.exponentialRampToValueAtTime(.001,at+.205)
+  o.connect(g).connect(ctx.destination)
+  o.start(at);o.stop(at+.21)
+ }
+}
 function pop(freq,delay=0){
  if(!enabled)return
  ctx??=new AudioContext();ctx.resume()
@@ -484,6 +513,7 @@ const meshes=species.map((_,i)=>buildSpecies(i))
 const uniforms=fish.material.uniforms
 uniforms.markings={value:atlas}
 uniforms.textured={value:false}
+uniforms.slender={value:false}
 let previousKind=-1
 function chooseSpecies(){
  // Independently choose a species, excluding the previous round.
@@ -493,6 +523,7 @@ function chooseSpecies(){
  current=species[k]??null
  fish.geometry=meshes[k]??original
  uniforms.textured.value=!!current
+ uniforms.slender.value=current?.name==='barracuda'
  uniforms.tailSwing.value=current?.tail??.63
 }
 function round(){
@@ -515,7 +546,7 @@ function pick(n,b){
  if(n!==count){
   b.disabled=true
   mistakes++
-  pop(130)
+  mistakeSound()
   if(mistakes<3)return
   done=true
   $('#result').textContent='Answer: '+count+' · '+score+(score===1?' star':' stars')
