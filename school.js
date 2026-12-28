@@ -91,6 +91,6 @@ export function buildSpecies(i){
   g.setAttribute(key,new T.Float32BufferAttribute(arr,n))
  g.computeVertexNormals()
  g.setAttribute('pigment',new T.Float32BufferAttribute(new Float32Array(points.length),3))
- for(const key of ['beat','bend'])g.setAttribute(key,new T.InstancedBufferAttribute(new Float32Array(20),1))
+ for(const key of ['beat','bend','stroke'])g.setAttribute(key,new T.InstancedBufferAttribute(new Float32Array(20),1))
  return g
 }
