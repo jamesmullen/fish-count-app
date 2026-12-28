@@ -277,7 +277,7 @@ function layout(){
  wake.length=0
  for(let i=0;i<count;i++){
   Object.assign(school[i],{hover:false},slots[i],{
-   trip:null,phase:i*4.31+.32,
+   entrance:null,trip:null,phase:i*4.31+.32,
    speed:Math.PI/(9.5+3.2*((i*.618)%1)),
    forward:new T.Vector3(),bend:0,beat:i*7
   })
@@ -293,6 +293,31 @@ function layout(){
   f.forward.copy(patrol(f,t+.01)).sub(f.root.position).normalize()
   f.root.rotation.set(0,Math.atan2(-f.forward.z,f.forward.x),0,'YZX')
  }
+}
+// Match the inward heading on arrival so swimming continues without a pivot.
+function enterSchool(start,first=0){
+ for(let i=first;i<count;i++){
+  const f=school[i]
+  const heading=f.hover?f.direction:(Math.abs(f.x)<.001?(i%3===0?1:-1):-Math.sign(f.x))
+  const delay=((i-first)*37)%96
+  const duration=435+((i-first)*23)%85
+  const edge=-heading*(5*camera.aspect+2.1*f.size)
+  f.entrance={start:start+delay,duration,edge}
+  if(!f.hover){
+   f.phase=(heading===1?0:PI)+.29*sin(4.31*i+start*.001)-f.speed*(start+delay+duration)*.001
+  }
+  f.root.position.set(edge,f.y,f.z)
+  f.root.rotation.set(0,heading===1?0:PI,0,'YZX')
+ }
+}
+function enterLane(f,ms,dt){
+ const {start,duration,edge}=f.entrance
+ const u=T.MathUtils.clamp((ms-start)/duration,0,1)
+ if(u===1){f.entrance=null;return}
+ const p=f.root.position
+ p.x=T.MathUtils.lerp(edge,p.x,1-(1-u)**2)
+ p.y+=.21*f.size*sin(PI*u)
+ f.beat+=dt*11*(1-u)
 }
 window.onresize=layout
 // A slot is an anchor, not a fish identity. A closed oval in X/Z gives
@@ -360,6 +385,7 @@ function escapeCorner(f){
  return new T.Vector3(start.x>0?-xLimit:xLimit,start.y>(upper+lower)*.5?lower:upper,f.z)
 }
 function plan(f,t,cornerPoint){
+ f.entrance=null
  const dart=!!cornerPoint
  const start=f.root.position.clone()
  const side=5*innerWidth/innerHeight
@@ -456,8 +482,8 @@ function animate(ms){
   root.rotation.set(0,(f.direction===1?0:PI)+.08*sin(wave),.032*cos(wave),'YZX')
   f.beat+=dt*(4+10*bump)
  }else swim(f,t,dt)
- const appear=problem&&i>=problem.left+problem.right?resultAt:started
- root.scale.setScalar(size*Math.min(1,Math.max(.1,(ms-appear)/390+.15)))
+ if(f.entrance)enterLane(f,ms,dt)
+ root.scale.setScalar(size)
  if(bite){
   root.position.z=T.MathUtils.lerp(root.position.z,bite.depth,bite.pull)
   // Preserve a compact school until the lips close over the fish.
@@ -472,8 +498,8 @@ function animate(ms){
  const depthFactor=(20-root.position.z)/20
  root.matrix.elements[12]*=depthFactor
  root.matrix.elements[13]*=depthFactor
- if(!bite)glint(f,t)
- if(!bite&&t>=(f.nextBreath??0)){
+ if(!bite&&!f.entrance)glint(f,t)
+ if(!bite&&!f.entrance&&t>=(f.nextBreath??0)){
   if(f.nextBreath&&!f.trip){
    mouth.set(f.kind?1.1:1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
    reef.bubble(.5+.5*mouth.x,.5+.5*mouth.y,t)
@@ -812,6 +838,7 @@ function round(){
  prompt.textContent=problem?(mode==='add'?'How many altogether?':'How many are left?'):
   'How many '+(current?.plural??'clownfish')+'?'
  layout()
+ enterSchool(started)
 }
 function pick(n,b){
  if(!mode||done||b.disabled||b.hidden)return
@@ -845,6 +872,7 @@ function pick(n,b){
   prompt.textContent=problem.left+' '+problem.sign+' '+problem.right+' = '+answer
   resultAt=performance.now()
   layout()
+  enterSchool(resultAt,problem.left+problem.right)
  }else prompt.textContent='Yes! '+answer+' '+(current?(answer===1?current.name:current.plural):'clownfish')+'!'
  if(!mistakes)$('#stars').textContent=++score
  ;[430,620,880].forEach((f,i)=>pop(f,.13*i))
