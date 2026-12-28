@@ -157,7 +157,7 @@ function glint(f,t){
  }
 }
 const school=Array.from({length:10},()=>({root:new T.Object3D()}))
-let count=0,score=0,miss,done,bag=[],timer,started=0
+let count=0,score=0,mistakes=0,done,bag=[],timer,started=0
 function places(width,height,upper,lower,total){
  const unit=height/10,span=width*.92/unit,H=(lower-upper)/unit
  let best=0,rows=1
@@ -462,8 +462,10 @@ $('#sound').onclick=()=>{
  else ctx?.suspend()
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
+const over=$('#over'),marks=$('#mistakes')
 function round(){
- clearTimeout(timer);done=miss=false;started=performance.now()
+ mistakes=0;marks.textContent=''
+ clearTimeout(timer);done=false;started=performance.now()
  if(!bag.length){
  bag=Array.from({length:10},(_,i)=>i+1)
  for(let i=9;i;i--){let j=Math.floor(random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}
@@ -477,10 +479,24 @@ function round(){
 }
 function pick(n,b){
  if(done||b.disabled)return
- if(n!==count){miss=true;b.disabled=true;pop(130);prompt.textContent='Try again!';return}
+ if(n!==count){
+  b.disabled=true
+  marks.textContent='✕'.repeat(++mistakes)
+  pop(130)
+  if(mistakes<3){
+   prompt.textContent=mistakes===1?'Try again!':'Last try!'
+   return
+  }
+  done=true
+  prompt.textContent='The answer was '+count
+  $('#result').textContent='Answer: '+count+' · '+score+(score===1?' star':' stars')
+  over.showModal()
+  return
+ }
  done=true;pad.hidden=true;next.hidden=false
  prompt.textContent='Yes! '+count+' clownfish!'
- if(!miss)$('#stars').textContent=++score
+ marks.textContent=''
+ if(!mistakes)$('#stars').textContent=++score
  ;[430,620,880].forEach((f,i)=>pop(f,.13*i))
  timer=setTimeout(round,4200)
 }
@@ -488,9 +504,16 @@ for(let i=1;i<=10;i++){
  let b=document.createElement('button');b.textContent=i;b.onclick=()=>pick(i,b);pad.append(b)
 }
 next.onclick=round
-$('#reset').onclick=()=>{$('#stars').textContent=score=0;bag=[];round()}
+function restart(){
+ if(over.open)over.close()
+ $('#stars').textContent=score=0
+ bag=[]
+ round()
+}
+over.oncancel=e=>e.preventDefault()
+$('#again').onclick=$('#reset').onclick=restart
 window.onkeydown=e=>{
- if(e.repeat)return
+ if(e.repeat||over.open)return
  if(/^\d$/.test(e.key))pad.children[(+e.key||10)-1].click()
  if(done&&e.key==='Enter'){e.preventDefault();round()}
 }

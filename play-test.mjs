@@ -12,7 +12,7 @@ const run=new Function('T','ocellaris','hybridReef','reefSource','direction','sh
 const devicePixelRatio=2,els={},Audio=class{},localStorage={getItem:()=>"false",setItem(){}}
 const window={addEventListener(k,fn){this[k]=fn}}
 const document={body:{append(){}},addEventListener(){},fonts:{ready:{then(){}}},
- createElement(){return {style:{},children:[],append(el){this.children.push(el)},setAttribute(){},getAttribute(){return ''},getBoundingClientRect(){return {bottom:105,top:innerHeight*.81}}}},
+ createElement(){return {showModal(){this.open=true},close(){this.open=false},style:{},children:[],append(el){this.children.push(el)},setAttribute(){},getAttribute(){return ''},getBoundingClientRect(){return {bottom:105,top:innerHeight*.81}}}},
  querySelector(key){return els[key]??=this.createElement()}}
 const renderer={domElement:{},render(){},setAnimationLoop(){},setPixelRatio(){},
  setSize(w,h){this.domElement.height=h},getDrawingBufferSize(v){return v.set(innerWidth,innerHeight)}}
@@ -43,5 +43,34 @@ for(const [width,height] of [[390,844],[844,390],[430,932],[1280,720]]){
   next.onclick()
  }
  assert.equal(counts.size,10)
+ const marks=els['#mistakes'],over=els['#over']
+ function wrong(){
+  animate(performance.now()+500)
+  return pad.children.filter((_,i)=>i+1!==fish.count)
+ }
+ const first=wrong()
+ first[0].onclick();first[0].onclick()
+ assert.equal(marks.textContent,'✕')
+ first[1].onclick()
+ assert.equal(marks.textContent,'✕✕')
+ pad.children[fish.count-1].onclick()
+ assert.equal(els['#stars'].textContent,10)
+ next.onclick()
+ assert.equal(marks.textContent,'')
+ const second=wrong()
+ second[0].onclick();second[1].onclick()
+ assert(!over.open)
+ second[2].onclick()
+ assert.equal(marks.textContent,'✕✕✕')
+ assert(over.open)
+ assert.equal(els['#result'].textContent,'Answer: '+fish.count+' · 10 stars')
+ window.onkeydown({key:'Enter'})
+ pad.children[fish.count-1].onclick()
+ assert(over.open && next.hidden)
+ els['#again'].onclick()
+ assert(!over.open && !pad.hidden)
+ assert.equal(els['#stars'].textContent,0)
+ assert.equal(marks.textContent,'')
+ assert(pad.children.every(b=>!b.disabled))
 }
 console.log('40 rounds passed with hybrid reef, tapping, scoring and next-round controls')
