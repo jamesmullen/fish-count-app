@@ -581,9 +581,31 @@ document.addEventListener('click',event=>{
 },true)
 $('#music').onclick=()=>{
  playing=!playing;reflect('music',playing)
- if(playing)startMusic();else {approach.pause();music.pause();discovery.pause();victory.pause()}
+ if(playing){prepareDiscovery();startMusic()}else {approach.pause();music.pause();stopDiscovery();victory.pause()}
 }
 // A filtered rush of water under three short air-pocket chirps.
+let effectsBus
+function effectsOutput(){
+ if(!effectsBus){
+  effectsBus=ctx.createGain()
+  effectsBus.connect(ctx.destination)
+ }
+ return effectsBus
+}
+function wakeAudio(){
+ if(!window.AudioContext||(!playing&&!enabled)||document.hidden)return
+ ctx??=new AudioContext()
+ if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume().catch(()=>{})
+}
+function restoreAudio(){
+ if(document.hidden)return
+ wakeAudio()
+ if(mode&&playing)startMusic()
+}
+document.addEventListener('pointerup',wakeAudio,true)
+document.addEventListener('keydown',wakeAudio,true)
+document.addEventListener('visibilitychange',restoreAudio)
+window.addEventListener('pageshow',restoreAudio)
 let waterNoise
 function dartSound(z){
  if(!enabled||!window.AudioContext)return
@@ -604,7 +626,7 @@ function dartSound(z){
  gain.gain.setValueAtTime(0,t)
  gain.gain.linearRampToValueAtTime(.28*volume,t+.049)
  gain.gain.exponentialRampToValueAtTime(.0001,t+.365)
- rush.connect(filter).connect(gain).connect(ctx.destination)
+ rush.connect(filter).connect(gain).connect(effectsOutput())
  rush.start(t)
  for(const [offset,pitch,level] of [[0,340,.068],[.082,570,.044],[.185,810,.024]]){
   const at=t+offset,o=ctx.createOscillator(),g=ctx.createGain()
@@ -614,7 +636,7 @@ function dartSound(z){
   g.gain.setValueAtTime(0,at)
   g.gain.linearRampToValueAtTime(level*volume,at+.006)
   g.gain.exponentialRampToValueAtTime(.0001,at+.108)
-  o.connect(g).connect(ctx.destination)
+  o.connect(g).connect(effectsOutput())
   o.start(at);o.stop(at+.11)
  }
 }
@@ -622,7 +644,7 @@ function chomp(){
  if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext()
  ctx.resume()
- playChomp(ctx)
+ playChomp(ctx,effectsOutput())
 }
 let missBuffer
 function prepareMiss(){
@@ -642,22 +664,22 @@ function mistakeSound(){
   const sound=ctx.createBufferSource(),gain=ctx.createGain()
   sound.buffer=buffer
   gain.gain.value=.7
-  sound.connect(gain).connect(ctx.destination)
+  sound.connect(gain).connect(effectsOutput())
   sound.start()
  })
 }
 function pop(freq,delay=0){
- if(!enabled)return
+ if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext();ctx.resume()
  const s=ctx.currentTime+delay,o=ctx.createOscillator(),g=ctx.createGain()
  o.frequency.setValueAtTime(freq,s);o.frequency.exponentialRampToValueAtTime(freq*1.65,s+.11)
  g.gain.setValueAtTime(.001,s);g.gain.linearRampToValueAtTime(.08,s+.012);g.gain.exponentialRampToValueAtTime(.001,s+.19)
- o.connect(g).connect(ctx.destination);o.start(s);o.stop(s+.21)
+ o.connect(g).connect(effectsOutput());o.start(s);o.stop(s+.21)
 }
 $('#sound').onclick=()=>{
  enabled=!enabled;if(!enabled)sparkleBus?.disconnect();updateSound()
  if(enabled){prepareMiss();pop(480)}
- else ctx?.suspend()
+ else if(effectsBus){effectsBus.disconnect();effectsBus=null}
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
 const over=$('#over')
@@ -725,19 +747,83 @@ function showProgress(){
 }
 const discovery=new Audio("discovery.mp3")
 discovery.volume=.5
+let discoveryBuffer,discoverySource,discoveryId=0
+function prepareDiscovery(){
+ if(!playing||!window.AudioContext)return
+ wakeAudio()
+ if(!ctx)return
+ discoveryBuffer??=fetch('discovery.mp3').then(r=>r.arrayBuffer())
+  .then(bytes=>ctx.decodeAudioData(bytes)).catch(()=>{discoveryBuffer=null})
+}
+function playDiscovery(){
+ if(!playing)return
+ prepareDiscovery()
+ const id=++discoveryId
+ if(!discoveryBuffer){discovery.play().catch(()=>{});return}
+ discoveryBuffer.then(buffer=>{
+  if(id!==discoveryId||!celebrating||!playing||unlock.hidden)return
+  if(!buffer){discovery.play().catch(()=>{});return}
+  discoverySource=ctx.createBufferSource()
+  discoverySource.buffer=buffer
+  const gain=ctx.createGain()
+  gain.gain.value=.5
+  discoverySource.connect(gain).connect(ctx.destination)
+  discoverySource.start()
+ })
+}
 function stopDiscovery(){
+ discoveryId++
+ discoverySource?.stop()
+ discoverySource=null
  discovery.pause?.()
  discovery.currentTime=0
 }
 const victory=new Audio('victory.mp3?v=3')
 victory.volume=.56
+let starBus
+function showWinStars(){
+ const row=$('#winStars')
+ row.setAttribute('aria-label',score+' of '+goal+' stars earned')
+ const shape='M12 1 15.3 8 23 9 17.4 14.5 18.7 22 12 18.4 5.3 22 6.6 14.5 1 9 8.7 8Z'
+ const delay=i=>.25+i*.23
+ row.innerHTML=Array.from({length:goal},(_,i)=>
+  `<svg aria-hidden="true" viewBox="0 0 24 24" style="--wait:${delay(i)}s">
+   <path d="${shape}" fill="#073e69" fill-opacity=".56" stroke="#c9fff6" stroke-opacity=".66"/>
+   ${i<score?`<g class="earned"><path d="${shape}" fill="url(#winGold)" stroke="#fff1a4"/>
+   <path d="M12 2.3 12 12 8.9 8.5ZM12 12 21.6 9.5 17 14.2ZM12 12 6 21 7.1 14.2Z" fill="#fff9bc" opacity=".48"/></g>`:''}
+  </svg>`).join('')
+ if(!score||!enabled||!window.AudioContext)return
+ ctx??=new AudioContext()
+ ctx.resume()
+ starBus=ctx.createGain()
+ starBus.connect(effectsOutput())
+ // Pair each star's arrival with a short glassy ping and a softer overtone.
+ const start=ctx.currentTime
+ for(let i=0;i<score;i++){
+  const at=start+delay(i)+.13
+  for(const partial of [1,2.01]){
+   const tone=ctx.createOscillator(),volume=ctx.createGain()
+   tone.frequency.value=880*2**(i/6)*partial
+   volume.gain.setValueAtTime(0,at)
+   volume.gain.linearRampToValueAtTime(partial===1?.075:.015,at+.006)
+   volume.gain.exponentialRampToValueAtTime(.0001,at+.36)
+   tone.connect(volume).connect(starBus)
+   tone.start(at);tone.stop(at+.37)
+  }
+ }
+}
+function clearWinStars(){
+ starBus?.disconnect()
+ starBus=null
+ $('#winStars').innerHTML=''
+}
 let sparkleBus
 function sparkleSound(delay){
  if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext()
  ctx.resume()
  sparkleBus=ctx.createGain()
- sparkleBus.connect(ctx.destination)
+ sparkleBus.connect(effectsOutput())
  const start=ctx.currentTime+delay
  for(const [i,hz] of [1480,2210,1830,3180,2560,3910,2930,4360].entries()){
   const osc=ctx.createOscillator(),env=ctx.createGain(),at=start+i*.093+.024*sin(i*4)
@@ -755,7 +841,7 @@ unlock.onclick=()=>{
  unlock.hidden=true
  stopDiscovery()
  sparkleSound(chest.open(performance.now()*.001)+.37)
- $('#result').textContent=goal+' of '+goal+' complete · '+score+(score===1?' star':' stars')
+ $('#result').textContent=goal+' of '+goal+' complete'
  $('#again').hidden=$('#menuReturn').hidden=false
  $('#again').focus()
  if(playing)victory.play().catch(()=>{})
@@ -763,6 +849,7 @@ unlock.onclick=()=>{
 function leaveVictory(){
  if(!celebrating)return
  celebrating=false
+ clearWinStars()
  sparkleBus?.disconnect();sparkleBus=null
  victory.pause?.()
  victory.currentTime=0
@@ -783,7 +870,7 @@ function advance(){
  chest.show(performance.now()*.001)
  endingTrack=true
  music.pause?.()
- if(playing)discovery.play().catch(()=>{})
+ playDiscovery()
  over.setAttribute('data-win','')
  $('#again').hidden=$('#menuReturn').hidden=true
  unlock.hidden=false
@@ -791,6 +878,7 @@ function advance(){
  $('#ending').textContent='You win!'
  $('#result').textContent='Tap the chest to open it'
  over.showModal()
+ showWinStars()
  unlock.focus()
 }
 function round(){
@@ -898,6 +986,7 @@ function selectMode(value){
 for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>selectMode(b.dataset.mode)
 $('#home').onclick=()=>selectMode(null)
 function restart(){
+ prepareDiscovery()
  leaveVictory()
  prepareMiss()
  resumeReef()

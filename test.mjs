@@ -173,6 +173,7 @@ const soundTest=new Function('playChomp','assert','saved',`
  const window={AudioContext}
  ${part('function preference','function reflect')}
  let enabled=preference('sound')
+ ${part('let effectsBus','function wakeAudio')}
  ${part('let waterNoise','function pop')}
  dartSound(3);dartSound(-2);chomp()
  assert.equal(starts,saved==='false'?0:9)
@@ -246,6 +247,7 @@ return (async()=>{
  }
  const window={AudioContext}
  const fetch=async url=>{assert.equal(url,'miss.mp3');return {arrayBuffer(){return new ArrayBuffer(1)}}}
+ ${part('let effectsBus','function wakeAudio')}
  ${part('let missBuffer','function pop(')}
  mistakeSound()
  assert.equal(plays,0)
@@ -276,3 +278,57 @@ assert(music.paused)
 stopApproach()
 assert(approach.paused && approach.currentTime===0 && !music.paused)
 `)(assert)
+
+new Function('assert',`
+let goal=5,score=3,enabled=true,disconnected=0
+const row={setAttribute(k,v){this[k]=v}},$=()=>row
+const hits=[]
+const window={AudioContext:true},ctx={
+ currentTime:0,resume(){},
+ createGain(){return {connect(){return this},disconnect(){disconnected++},gain:{
+  setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}}},
+ createOscillator(){return {frequency:{},connect(x){return x},start(t){hits.push(t)},stop(){}}}
+}
+const effectsOutput=()=>ctx.destination
+${part('let starBus','let sparkleBus')}
+showWinStars()
+assert.equal(row['aria-label'],'3 of 5 stars earned')
+assert.equal(row.innerHTML.match(/class="earned"/g).length,3)
+assert.equal(new Set(hits).size,3)
+clearWinStars()
+assert.equal(disconnected,1)
+assert.equal(row.innerHTML,'')
+score=0
+showWinStars()
+assert(!row.innerHTML.includes('earned'))
+goal=score=4
+enabled=false
+showWinStars()
+assert.equal(row.innerHTML.match(/<svg/g).length,4)
+assert.equal(hits.length,6)
+`)(assert)
+console.log('Win stars, chime timing, mute and cleanup passed')
+await new Function('assert',`
+return (async()=>{
+ let playing=true,enabled=false,celebrating=true,resumed=0,plays=0,stops=0
+ const window={AudioContext:true},document={hidden:false},unlock={hidden:false}
+ const discovery={pause(){}},fetch=async()=>({arrayBuffer:async()=>new ArrayBuffer(1)})
+ const ctx={state:'interrupted',resume(){resumed++;this.state='running';return Promise.resolve()},
+  decodeAudioData:async()=>({}),createGain:()=>({gain:{},connect(){}}),
+  createBufferSource:()=>({connect:g=>g,start(){plays++},stop(){stops++}})}
+ ${part('function wakeAudio','function restoreAudio')}
+ ${part('let discoveryBuffer','const victory=')}
+ prepareDiscovery()
+ assert.equal(resumed,1)
+ playDiscovery()
+ stopDiscovery()
+ await discoveryBuffer
+ assert.equal(plays,0)
+ playDiscovery()
+ await discoveryBuffer
+ assert.equal(plays,1)
+ stopDiscovery()
+ assert.equal(stops,1)
+})()
+`)(assert)
+console.log('Interrupted audio, effects-muted chest music and early open passed')

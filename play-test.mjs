@@ -250,6 +250,7 @@ for(const [width,height] of [[390,844],[844,390],[320,568]]){
   const seen=new Set()
   const goal=selected==='add'?4:5
   assert.equal(els['#completed'].textContent,'0/'+goal)
+  if(els['#winStars'])assert.equal(els['#winStars'].innerHTML,'')
   for(let i=0;i<goal;i++){
    animate(performance.now()+700)
    const {mode,problem,count,answer}=state()
@@ -299,8 +300,10 @@ for(const [width,height] of [[390,844],[844,390],[320,568]]){
    assert.equal(!!els['#over'].open,i+1===goal)
   }
   assert.equal(els['#ending'].textContent,'You win!')
+  assert.equal(els['#winStars'].innerHTML.match(/class="earned"/g).length,goal)
   els['#again'].onclick()
   assert.equal(els['#completed'].textContent,'0/'+goal)
+  if(els['#winStars'])assert.equal(els['#winStars'].innerHTML,'')
   pad.children.filter(k=>!k.hidden&&+k.textContent!==state().answer).slice(0,3).forEach(k=>k.click())
   animate(performance.now()+3600)
   assert(els['#over'].open&&!fish.visible&&!otherFish.visible)

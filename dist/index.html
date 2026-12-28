@@ -185,7 +185,7 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
  border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:0 3px 7px #003759
 }
 #over[data-win]::backdrop{background:linear-gradient(#00405a77,transparent 52%)}
-#over[data-win] h2{margin:16vh 0 0;font-size:min(12vw,8vh)}
+#over[data-win] h2{margin:9vh 0 0;font-size:min(12vw,8vh)}
 #over[data-win] #result{margin:1vh 0 0;font-size:min(5.5vw,5vh)}
 #unlock{position:absolute;inset:35% 10% 8%;width:80%;height:57%;background:none}
 #unlock:focus-visible{outline:2px solid #fff9;outline-offset:-4px}
@@ -200,6 +200,21 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 #scoreGuide p+p strong{color:#80f8df}
 #closeGuide{margin:auto;background:#ffdd57;color:#073e69;height:44px;padding:0 28px}
 @media(max-width:390px){.tools button{min-width:clamp(36px,13vw,51px);height:clamp(36px,13vw,51px)}.score{padding:0 6px;gap:2px;height:clamp(36px,13vw,51px)}}
+#winStars{display:none}
+#over[data-win] #winStars{display:flex;justify-content:center;gap:min(2vw,12px);margin:1.5vh auto}
+#winStars svg{width:min(14vw,9vh,76px);height:min(14vw,9vh,76px);overflow:visible;stroke-linejoin:round}
+.earned{transform-origin:12px 12px;animation:award .39s var(--wait) both}
+@keyframes award{
+ 0%{opacity:0;transform:translateY(5px) scale(.18) rotate(-20deg)}
+ 42%{opacity:1;transform:scale(1.19) rotate(5deg)}
+ 72%{transform:scale(.94)}
+ 100%{opacity:1;transform:scale(1)}
+}
+@media(prefers-reduced-motion:reduce){.earned{animation:none}}
+@media(max-height:500px){
+ #over[data-win] h2{margin-top:3vh}
+ #over[data-win] #again,#over[data-win] #menuReturn{margin-top:1vh}
+}
 </style>
 <section id=modes aria-labelledby=gameTitle>
  <div class=brand>
@@ -315,9 +330,11 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 <dialog id=over aria-labelledby=ending aria-describedby=result>
 <div class=crosses aria-hidden=true>✕ ✕ ✕</div>
 <h2 id=ending>Game over</h2>
+<svg width="0" height="0" style="position:absolute;width:0" aria-hidden="true"><defs><linearGradient id="winGold" x2="0" y2="1"><stop stop-color="#fff799"/><stop offset=".55" stop-color="#ffda35"/><stop offset="1" stop-color="#ff9828"/></linearGradient></defs></svg>
+<div id=winStars role=img></div>
 <p id=result></p>
 <button id=unlock aria-label="Open treasure chest" hidden></button>
 <button id=again autofocus>Play again</button>
 <button id=menuReturn>Home</button>
 </dialog>
-<script type=module src=game.js?v=56></script></html>
+<script type=module src=game.js?v=58></script></html>

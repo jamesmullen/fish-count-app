@@ -36,11 +36,11 @@ export function prepareChomp(ctx) {
  }
  return samplesByContext.get(ctx)
 }
-export function playChomp(ctx){
+export function playChomp(ctx,output=ctx.destination){
  const play=buffer=>{
   const bite=ctx.createBufferSource()
   bite.buffer=buffer
-  bite.connect(ctx.destination)
+  bite.connect(output)
   bite.start()
  }
  const ready=prepareChomp(ctx)
