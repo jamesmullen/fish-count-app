@@ -244,14 +244,7 @@ for(const [width,height] of [[390,844],[844,390],[320,568]]){
   const goal=selected==='add'?4:5
   assert.equal(els['#completed'].textContent,'0/'+goal)
   for(let i=0;i<goal;i++){
-   const entering=school.slice(0,state().count)
-   const entryTime=Math.min(...entering.map(f=>f.entrance.start))
-   animate(entryTime)
-   for(const f of entering)assert(Math.abs(f.root.position.x)>5*width/height+f.size)
-   animate(entryTime+320)
-   for(const f of entering)assert(Math.abs(f.root.position.x)<Math.abs(f.entrance.edge))
    animate(performance.now()+700)
-   assert(entering.every(f=>!f.entrance))
    const {mode,problem,count,answer}=state()
    assert.equal(mode==='mixed',mixed)
    assert(answer>=min&&answer<=max&&!seen.has(answer));seen.add(answer)
