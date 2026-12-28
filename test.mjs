@@ -1,3 +1,4 @@
+import {playChomp} from "./chomp.js"
 import fs from 'node:fs'
 import * as T from 'three'
 import assert from 'node:assert/strict'
@@ -144,7 +145,7 @@ for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],
 checkTap(T,assert,places)
 console.log('550 nearest-slot escapes, repeated taps and curved turns passed')
 // Check the tap envelope and mute path independently from background music.
-const soundTest=new Function('assert','saved',`
+const soundTest=new Function('playChomp','assert','saved',`
  const localStorage={getItem:key=>key==='reef.sound'?saved:null}
  const {random}=Math
  let starts=0,buffers=0,ctx
@@ -160,10 +161,10 @@ const soundTest=new Function('assert','saved',`
  let enabled=preference('sound')
  ${part('let waterNoise','function pop')}
  dartSound(3);dartSound(-2);mistakeSound();chomp()
- assert.equal(starts,saved==='false'?0:12)
+ assert.equal(starts,saved==='false'?0:11)
  assert.equal(buffers,saved==='false'?0:2)
 `)
-for(const saved of [null,'true','false'])soundTest(assert,saved)
+for(const saved of [null,'true','false'])soundTest(playChomp,assert,saved)
 console.log('Tap sound scheduling and saved mute passed')
 
 // Hold a shoulder in the centre of a shaft. Pulse only once until re-entry.

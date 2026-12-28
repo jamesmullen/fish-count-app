@@ -1,6 +1,6 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Reef Count</title>
 <style>
-@font-face{font-family:reef;src:url(fredoka-600.ttf)}
+@font-face{font-family:reef;src:url(fredoka-600.ttf);font-display:swap}
 *{box-sizing:border-box;touch-action:manipulation}
 body{margin:0;background:#037db1;color:white;font:22px reef,sans-serif;overflow:hidden;user-select:none}
 canvas{position:fixed;inset:0;z-index:-1}
@@ -32,15 +32,159 @@ h2{margin:.15em 0;font-size:clamp(32px,6vh,48px)}
 #result{margin:0 0 1em;font-size:20px}
 #again{margin:auto;padding:0 26px;background:#ffdd57;color:#073e69;box-shadow:0 4px #ef9836}
 @media(max-width:700px){.score{gap:5px;padding:0 10px}}
+
+/* Shared touch controls and equation symbols */
+button{-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:4px solid #ffdb47;outline-offset:5px}
+header{
+ margin:max(2vh,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right)) 0 max(3vw,env(safe-area-inset-left));
+}
+.tools button{padding:0}
+.tools svg{width:clamp(20px,4.3vh,25px)}
+#pad button:nth-child(11){order:-1}
+.math{
+ position:fixed;transform:translate(-50%,-50%);pointer-events:none;
+ display:grid;place-items:center;line-height:1;
+ font:clamp(27px,6.6vmin,54px)/1 reef,sans-serif;
+ width:1.26em;height:1.26em;border-radius:50%;
+ color:#fff6d6;background:#063b60de;
+ box-shadow:inset 0 2px #8bfff642,0 3px #002f56a6;
+ text-shadow:0 2px #002b50;
+}
+#zeroResult{
+ color:#ffdf66;background:none;box-shadow:none;
+ font-size:clamp(38px,11vmin,84px);
+ text-shadow:0 3px #bd6b18,0 6px #033e60,0 5px 12px #003451;
+}
+@media(max-aspect-ratio:1/1){h1{font-size:min(6.1vw,5vh)}}
+@media(aspect-ratio > 1/1){
+ header{grid-template-columns:auto minmax(0,1fr) auto}
+ h1{font-size:min(3.5vw,6vh,48px)}
+ footer{bottom:max(5vh,calc(env(safe-area-inset-bottom) + 6px))}
+}
+
+/* The live reef and water stay visible below this screen. */
+#modes{
+ position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+ flex-direction:column;gap:clamp(12px,3.4vh,34px);
+ padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
+         max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+ background:linear-gradient(180deg,#05577608,#00375924 48%,#00375907);
+}
+.brand{text-align:center;text-shadow:0 2px 4px #003c5f}
+.brand h2{
+ white-space:nowrap;position:relative;margin:0 0 .27em;
+ font:clamp(35px,min(13.8vw,9.5vh),86px)/1 reef,sans-serif;
+ color:#fffde9;letter-spacing:-.035em;
+ text-shadow:0 .055em #94e4e7,0 .108em #08476e,0 .13em .24em #002e59b3;
+}
+.brand strong{
+ color:#ffe46f;font-weight:inherit;
+ text-shadow:0 .055em #f59a32,0 .108em #08476e,0 .13em .24em #002e59b3;
+}
+.brand p{font-size:clamp(16px,2.55vh,24px);margin:0;letter-spacing:.015em}
+.spark{
+ width:.34em;height:.34em;position:absolute;right:-.34em;top:-.09em;
+ background:#fffbd6;clip-path:polygon(50% 0,60% 39%,100% 50%,60% 61%,50% 100%,40% 61%,0 50%,40% 39%);
+}
+.spark:first-child{left:-.28em;top:.59em;width:.24em;height:.24em}
+.choices{
+ display:grid;grid-template-columns:1fr;gap:clamp(11px,2vh,20px);
+ width:min(84vw,380px);
+}
+.choices button{
+ width:100%;height:clamp(55px,10vh,88px);border-radius:clamp(17px,3vh,26px);
+ display:grid;grid-template-columns:29% 1fr auto;gap:2%;
+ text-align:left;padding:0 6% 0 1.5%;
+ color:#074971;background:linear-gradient(#fffbed,#ffedca);
+ box-shadow:inset 0 2px #fff,0 5px #8ad7d2,0 8px 0 #064f707d,0 10px 15px #002c4659;
+ transition:transform .13s,box-shadow .13s;
+}
+.choices button:active{transform:translateY(4px);box-shadow:0 2px #8ad7d2,0 4px 6px #002c4659}
+.choices button::after{
+ content:"";display:block;transform:rotate(-45deg);width:.39em;height:.39em;
+ border:solid #0a7591;border-width:0 4px 4px 0;border-radius:2px;
+}
+.choices b{font:clamp(20px,min(6.7vw,3.65vh),29px)/1.05 reef,sans-serif;display:block}
+.choices small{font:clamp(13px,min(3.9vw,2.2vh),17px)/1.2 reef,sans-serif;display:block;margin-top:.16em;color:#396478}
+.badge{display:grid;place-items:center;position:relative;height:100%}
+/* Body and hinged fin come from the same two atlas layers as the 3D school. */
+.mini,h1[data-target]::before{
+ grid-area:1/1;width:100%;aspect-ratio:540/282;--row:0;
+ background-image:url(school.png),url(school.png);background-size:100% 1400%;
+ background-position:50% calc((var(--row) + 7) * 100% / 13),50% calc(var(--row) * 100% / 13);
+ background-repeat:no-repeat;
+ filter:drop-shadow(0 2px 1px #06436830);
+}
+h1[data-target]{
+ display:flex;align-items:center;justify-content:center;gap:.38em;
+ font-size:min(5.3vw,4.8vh,36px);
+}
+h1[data-target]::before{
+ content:"";flex:0 0 2.7em;--row:var(--species);
+ border-radius:50px;background-color:#084562cc;
+ box-shadow:0 0 0 3px #07416099;
+}
+h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-repeat #084562cc}
+[data-mode=count] .mini{--row:1;transform:rotate(-8deg)}
+[data-mode=mixed] .mini:first-child{--row:5;transform:translate(-8%,-29%) scale(.76) rotate(-5deg)}
+[data-mode=mixed] .mini:last-child{transform:translate(9%,27%) scale(.73) rotate(-4deg)}
+.badge i{width:clamp(30px,5.6vh,45px);aspect-ratio:1;position:relative;color:#04ad99;filter:drop-shadow(0 3px #067779)}
+.badge i::before,.badge i::after{content:"";position:absolute;inset:35% 0;background:currentColor;border-radius:5px}
+.badge i::after{transform:rotate(90deg)}
+[data-mode=subtract] i{color:#ff7e55;filter:drop-shadow(0 3px #c44938)}
+[data-mode=subtract] i::after{display:none}
+@media(min-aspect-ratio:1/1),(max-height:490px){
+ .choices{grid-template-columns:repeat(2,minmax(0,1fr));width:min(90vw,770px);gap:clamp(12px,2.9vh,24px) clamp(10px,2.5vw,24px)}
+ .choices button{height:clamp(56px,17vh,98px)}
+ .choices b{font-size:min(4.4vw,6vh,30px)}
+ .choices small{font-size:min(2.3vw,3.6vh,17px)}
+ .badge i{width:min(6.4vw,10vh,48px)}
+ .brand h2{font-size:min(13.5vw,13vh,84px)}
+}
+@media(max-height:490px) and (max-width:480px){
+ .choices button::after,.choices small{display:none}
+ .choices button{grid-template-columns:33% 1fr}
+ .choices b{font-size:4vw}
+}
+@media(max-height:340px){.brand p{display:none}}
+@media(prefers-reduced-motion:reduce){#next{animation:none}button,.choices button{transition:none}}
 </style>
-<header><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span></div>
+<section id=modes aria-labelledby=gameTitle>
+ <div class=brand>
+  <h2 id=gameTitle><span class=spark></span>Reef <strong>Count</strong><span class=spark></span></h2>
+  <p>Choose a game</p>
+ </div>
+ <div class=choices>
+  <button data-mode=count>
+   <span class=badge aria-hidden=true><span class=mini></span></span>
+   <span><b>Count</b><small>Count all the fish</small></span>
+  </button>
+  <button data-mode=mixed>
+   <span class=badge aria-hidden=true><span class=mini></span><span class=mini></span></span>
+   <span><b>Mixed fish</b><small>Count one kind of fish</small></span>
+  </button>
+  <button data-mode=add>
+   <span class=badge aria-hidden=true><i></i></span>
+   <span><b>Addition</b><small>Put two groups together</small></span>
+  </button>
+  <button data-mode=subtract>
+   <span class=badge aria-hidden=true><i></i></span>
+   <span><b>Subtraction</b><small>Take a group away</small></span>
+  </button>
+ </div>
+</section>
+<header hidden><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span></div>
 <h1 aria-live=polite>How many clownfish?</h1>
-<div class=tools><button id=reset aria-label="Restart game">↻</button><button id=music aria-label="Music" title="Music" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M9 5 21 2V16a4 3 0 1 1-2-2.6V7L11 9V18a4 3 0 1 1-2-2.6Z"/><path id=mute stroke="#073e69" stroke-width="5" d="M2 2L22 22"/><path id=slash stroke="white" stroke-width="2" d="M2 2L22 22"/></svg></button><button id=sound aria-label="Sound effects" title="Sound effects" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
-<footer><div id=pad></div><button id=next hidden>Next →</button></footer>
+<div class=tools><button id=home aria-label="Choose a game" title="Choose a game"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 11Q1.4 10 2.4 9.2L10.6 2.5Q12 1.4 13.4 2.5L21.6 9.2Q22.6 10 22 11Q21.5 11.5 20 11.5V19Q20 21 18 21H14V15H10V21H6Q4 21 4 19V11.5Q2.5 11.5 2 11"/></svg></button><button id=reset aria-label="Restart game">↻</button><button id=music aria-label="Music" title="Music" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M9 5 21 2V16a4 3 0 1 1-2-2.6V7L11 9V18a4 3 0 1 1-2-2.6Z"/><path id=mute stroke="#073e69" stroke-width="5" d="M2 2L22 22"/><path id=slash stroke="white" stroke-width="2" d="M2 2L22 22"/></svg></button><button id=sound aria-label="Sound effects" title="Sound effects" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
+<div class=math id=operator hidden>+</div>
+<div class=math id=equals hidden>=</div>
+<div class=math id=zeroResult hidden>0</div>
+<footer hidden><div id=pad></div><button id=next hidden>Next →</button></footer>
 <dialog id=over aria-labelledby=ending aria-describedby=result>
 <div class=crosses aria-hidden=true>✕ ✕ ✕</div>
 <h2 id=ending>Game over</h2>
 <p id=result></p>
 <button id=again autofocus>Play again</button>
 </dialog>
-<script type=module src=game.js?v=36></script></html>
+<script type=module src=game.js?v=37></script></html>

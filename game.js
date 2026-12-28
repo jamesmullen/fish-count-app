@@ -1,3 +1,5 @@
+import {deck,exercise,equationLayout} from './rounds.js'
+import {playChomp,prepareChomp} from './chomp.js'
 import {greatWhite} from './shark.js'
 import {species,buildSpecies} from './school.js'
 import {hybridReef} from './hybrid.js'
@@ -64,8 +66,8 @@ function makeFish(){
  for(const [name,data] of Object.entries({position:positions,normal:normals,pigment:pigments,joint:joints}))
   g.setAttribute(name,new T.Float32BufferAttribute(data,3))
  g.setIndex(indices)
- g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(10),1))
- g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(10),1))
+ g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(20),1))
+ g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(20),1))
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{tailSwing:{value:.63},sun:{value:sun},time:waterTime},
  vertexShader:`
  varying vec2 mapped;
@@ -138,7 +140,7 @@ function makeFish(){
   gl_FragColor=vec4(mix(c,vec3(.008,.21,.29),.14*haze),1.);
   #include <colorspace_fragment>
  }`})
- const fish=new T.InstancedMesh(g,material,10)
+ const fish=new T.InstancedMesh(g,material,20)
  fish.frustumCulled=false
  fish.instanceMatrix.setUsage(T.DynamicDrawUsage)
  return fish
@@ -150,8 +152,8 @@ scene.add(fish)
 fish.material.uniforms.beams={value:reef.beams}
 // One short glint per crossing, attached to the moving shoulder.
 const glints=new T.BufferGeometry()
-const anchors=new T.BufferAttribute(new Float32Array(30),3)
-const pulses=new T.BufferAttribute(new Float32Array(10),1)
+const anchors=new T.BufferAttribute(new Float32Array(60),3)
+const pulses=new T.BufferAttribute(new Float32Array(20),1)
 glints.setAttribute('position',anchors)
 glints.setAttribute('pulse',pulses)
 const stars=new T.Points(glints,new T.ShaderMaterial({
@@ -171,7 +173,7 @@ stars.frustumCulled=false;stars.renderOrder=3;scene.add(stars)
 const mouth=new T.Vector3(),shoulder=new T.Vector3(),screen=new T.Vector3()
 let nextGlint=0
 function glint(f,t){
- shoulder.set(.36,current?.name==="barracuda"?.14:.38,0).applyMatrix4(f.root.matrix)
+ shoulder.set(.36,f.kind?.name==="barracuda" ? .14 : .38,0).applyMatrix4(f.root.matrix)
  screen.copy(shoulder).project(camera)
  const x=.5+.5*screen.x,y=.5-.5*screen.y
  const inside=reef.beams.some(b=>Math.abs(x-b.x-y*b.y)<.53*b.z*(.72+.62*y))
@@ -185,7 +187,8 @@ function glint(f,t){
   pulses.setX(glints.drawRange.count++,sin(PI*age)*Math.min(1,renderer.domElement.height/1000))
  }
 }
-const school=Array.from({length:10},()=>({root:new T.Object3D()}))
+const school=Array.from({length:20},()=>({root:new T.Object3D()}))
+let mode=null,problem=null,answer=0,order=[],resultAt=0
 let count=0,score=0,mistakes=0,done,bag=[],timer,started=0
 function places(width,height,upper,lower,total,longBody=false){
  const unit=height/10,span=width*.92/unit,H=(lower-upper)/unit
@@ -225,17 +228,41 @@ function layout(){
  reef.resize(innerWidth,innerHeight)
  const upper=Math.max($('header').getBoundingClientRect().bottom+8,innerHeight*.15)
  const lower=Math.min($('footer').getBoundingClientRect().top-8,innerHeight*.78)
- const longBody=current?.name==='barracuda'
+ const longBody=current?.name==='barracuda' && !problem
  const bottom=innerWidth<innerHeight?Math.min(lower,Math.max(upper+100,innerHeight*(longBody?.71:.57))):lower
- const slots=places(innerWidth,innerHeight,upper,bottom,count,longBody)
+ let slots
+ for(const id of ['#equals','#operator','#zeroResult'])$(id).hidden=true
+ if(problem){
+  const result=done&&mistakes<3?answer:null
+  const math=equationLayout(innerWidth,innerHeight,upper,lower,problem,result)
+  slots=math.slots
+  count=slots.length
+  const sign=(id,text,y)=>{
+   const el=$(id)
+   el.hidden=false;el.textContent=text
+   el.style.top=y/innerHeight*100+'%';el.style.left='50%'
+  }
+  if(mistakes<3){
+   sign('#operator',problem.sign,math.signY)
+   sign('#equals','=',math.equalY)
+  }
+  if(result===0)sign('#zeroResult','0',math.resultY)
+ }else slots=places(innerWidth,innerHeight,upper,bottom,count,longBody)
  wake.length=0
  for(let i=0;i<count;i++){
-  Object.assign(school[i],slots[i],{
+  Object.assign(school[i],{hover:false},slots[i],{
    lower:5-10*lower/innerHeight,trip:null,phase:i*4.31+.32,
    speed:Math.PI/(9.5+3.2*((i*.618)%1)),
    forward:new T.Vector3(),bend:0,beat:i*7
   })
   const f=school[i],t=performance.now()*.001
+  f.poke=null;f.inBeam=false;f.flash=-1
+  f.other=mode==='mixed'&&order[i]>=answer
+  f.kind=f.other?secondary:current
+  if(f.hover){
+   f.root.position.set(f.x,f.y,f.z)
+   continue
+  }
   f.root.position.copy(patrol(f,t))
   f.forward.copy(patrol(f,t+.01)).sub(f.root.position).normalize()
   f.root.rotation.set(0,Math.atan2(-f.forward.z,f.forward.x),0,'YZX')
@@ -368,10 +395,10 @@ function swim(f,t,dt){
   wake.push({x:p.x-path.x*offset,y:p.y-path.y*offset+f.size*(random()-.5)*.32,
    t,r:.004+random()*.007,speed:.38+.55*random()})
  }
- f.beat+=dt*(current?.rate??1)*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
+ f.beat+=dt*(f.kind?.rate??1)*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
 }
 window.addEventListener('pointerdown',event=>{
- if((done&&mistakes===3)||event.target.closest('button,header,footer'))return
+ if(!count||(done&&mistakes===3)||event.target.closest('button,header,footer'))return
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
  const group=school.slice(0,count)
  const hit=group.slice().sort((a,b)=>b.root.position.z-a.root.position.z).find(f=>{
@@ -381,6 +408,7 @@ window.addEventListener('pointerdown',event=>{
  })
  if(!hit)return
  const t=performance.now()*.001
+ if(hit.hover){hit.poke=t;dartSound(hit.z);return}
  const corner=escapeCorner(hit)
  for(const f of assignDestination(hit,group,corner))plan(f,t,f===hit?corner:null)
  dartSound(hit.z)
@@ -391,13 +419,25 @@ function animate(ms){
  let t=ms*.001;waterTime.value=t;reef.draw(t,wake)
  const bite=shark.update(t,camera.aspect,chomp,()=>over.showModal())
  glints.setDrawRange(0,0)
+ fish.count=otherFish.count=0
  school.slice(0,count).forEach((f,i)=>{
  const {root,size}=f
- swim(f,t,dt)
- root.scale.setScalar(size*Math.min(1,Math.max(.1,(ms-started)/390+.15)))
+ if(f.hover){
+  const wave=t*1.6+f.phase
+  const bump=Math.max(0,1-(t-(f.poke??-10))/.4)
+  root.position.set(f.x+.055*size*sin(wave),f.y+size*(.075*cos(wave)+.18*sin(PI*bump)),0)
+  root.rotation.set(0,(f.direction===1?0:PI)+.08*sin(wave),.032*cos(wave),'YZX')
+  f.beat+=dt*(4+10*bump)
+ }else swim(f,t,dt)
+ const appear=problem&&i>=problem.left+problem.right?resultAt:started
+ root.scale.setScalar(size*Math.min(1,Math.max(.1,(ms-appear)/390+.15)))
  if(bite){
-  root.position.x*=1-bite.pull
-  root.position.y=T.MathUtils.lerp(root.position.y,bite.y,bite.pull)
+  root.position.z=T.MathUtils.lerp(root.position.z,bite.depth,bite.pull)
+  // Preserve a compact school until the lips close over the fish.
+  const radius=.43*Math.min(camera.aspect,.88)*Math.sqrt((i+.5)/count)
+  const spread=radius*bite.pull
+  root.position.x=root.position.x*(1-bite.pull)+spread*cos(2.4*i)
+  root.position.y=T.MathUtils.lerp(root.position.y,bite.y,bite.pull)+.58*spread*sin(2.4*i)
   root.scale.multiplyScalar(Math.max(.001,bite.scale))
  }
  root.updateMatrix()
@@ -408,16 +448,25 @@ function animate(ms){
  if(!bite)glint(f,t)
  if(!bite&&t>=(f.nextBreath??0)){
   if(f.nextBreath&&!f.trip){
-   mouth.set(current?1.1:1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
+   mouth.set(f.kind?1.1:1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
    reef.bubble(.5+.5*mouth.x,.5+.5*mouth.y,t)
   }
   f.nextBreath=t+2+random()*(4+count)
  }
- fish.setMatrixAt(i,root.matrix)
- fish.geometry.attributes.beat.setX(i,f.beat)
- fish.geometry.attributes.bend.setX(i,f.bend)
+ const batch=f.other?otherFish:fish
+ const index=batch.count++
+ batch.setMatrixAt(index,root.matrix)
+ batch.geometry.attributes.beat.setX(index,f.beat)
+ batch.geometry.attributes.bend.setX(index,f.bend)
  })
- fish.count=bite?.gone?0:count;fish.instanceMatrix.needsUpdate=true;fish.geometry.attributes.beat.needsUpdate=true;fish.geometry.attributes.bend.needsUpdate=true
+ for(const batch of [fish,otherFish]){
+  if(bite?.gone)batch.count=0
+  batch.visible=batch.count>0
+  if(!batch.visible)continue
+  batch.instanceMatrix.needsUpdate=true
+  batch.geometry.attributes.beat.needsUpdate=true
+  batch.geometry.attributes.bend.needsUpdate=true
+ }
  if(glints.drawRange.count)anchors.needsUpdate=pulses.needsUpdate=true
  renderer.render(scene,camera)
  frames++
@@ -491,33 +540,11 @@ function dartSound(z){
   o.start(at);o.stop(at+.11)
  }
 }
-// One wet snap: a short filtered crack over a descending jaw thump.
 function chomp(){
  if(!enabled||!window.AudioContext)return
  ctx??=new AudioContext()
  ctx.resume()
- const t=ctx.currentTime
- const noise=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.19),ctx.sampleRate)
- const data=noise.getChannelData(0)
- for(let i=0;i<data.length;i++)data[i]=random()*2-1
- const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),snap=ctx.createGain()
- src.buffer=noise
- filter.type='lowpass'
- filter.frequency.setValueAtTime(4100,t)
- filter.frequency.exponentialRampToValueAtTime(210,t+.14)
- snap.gain.setValueAtTime(0,t)
- snap.gain.linearRampToValueAtTime(.56,t+.007)
- snap.gain.exponentialRampToValueAtTime(.001,t+.17)
- src.connect(filter).connect(snap).connect(ctx.destination)
- src.start(t)
- const jaw=ctx.createOscillator(),g=ctx.createGain()
- jaw.frequency.setValueAtTime(285,t)
- jaw.frequency.exponentialRampToValueAtTime(58,t+.21)
- g.gain.setValueAtTime(0,t)
- g.gain.linearRampToValueAtTime(.29,t+.014)
- g.gain.exponentialRampToValueAtTime(.001,t+.31)
- jaw.connect(g).connect(ctx.destination)
- jaw.start(t);jaw.stop(t+.32)
+ playChomp(ctx)
 }
 function mistakeSound(){
  if(!enabled||!window.AudioContext)return
@@ -556,64 +583,105 @@ const uniforms=fish.material.uniforms
 uniforms.markings={value:atlas}
 uniforms.textured={value:false}
 uniforms.slender={value:false}
-let previousKind=-1,kinds=[]
+const otherMaterial=fish.material.clone()
+otherMaterial.uniforms={...uniforms,textured:{value:false},slender:{value:false},tailSwing:{value:.63}}
+const otherFish=new T.InstancedMesh(original,otherMaterial,20)
+otherFish.frustumCulled=false
+otherFish.instanceMatrix.setUsage(T.DynamicDrawUsage)
+scene.add(otherFish)
+let previousKind=-1,kinds=[],secondary=null
+function configure(batch,k){
+ const entry=species[k]??null,u=batch.material.uniforms
+ batch.geometry=meshes[k]??original
+ u.textured.value=!!entry
+ u.slender.value=entry?.name==='barracuda'
+ u.tailSwing.value=entry?.tail??.63
+ return entry
+}
 function chooseSpecies(){
- if(!kinds.length){
-  kinds=Array.from({length:species.length+1},(_,i)=>i)
-  for(let i=kinds.length-1;i>0;i--){
-   const j=Math.floor(random()*(i+1))
-   ;[kinds[i],kinds[j]]=[kinds[j],kinds[i]]
-  }
-  if(kinds.at(-1)===previousKind)kinds.reverse()
+ if(!kinds.length)kinds=deck(0,species.length,previousKind)
+ previousKind=kinds.pop()
+ current=configure(fish,previousKind)
+ if(mode==='mixed'){
+  const k=(previousKind+1+Math.floor(random()*species.length))%(species.length+1)
+  secondary=configure(otherFish,k)
  }
- const k=kinds.pop()
- previousKind=k
- current=species[k]??null
- fish.geometry=meshes[k]??original
- uniforms.textured.value=!!current
- uniforms.slender.value=current?.name==='barracuda'
- uniforms.tailSwing.value=current?.tail??.63
 }
 function round(){
  shark.reset()
  mistakes=0
  clearTimeout(timer);done=false;started=performance.now()
  if(!bag.length){
- bag=Array.from({length:10},(_,i)=>i+1)
- for(let i=9;i;i--){let j=Math.floor(random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}
- if(bag[9]===count)bag.reverse()
+  const bounds=mode==='subtract'?[0,9]:mode==='add'?[2,10]:[1,10]
+  bag=deck(...bounds,answer)
  }
- count=bag.pop()
+ answer=bag.pop()
+ problem=exercise(mode,answer)
+ count=answer
+ if(mode==='mixed'){
+  count+=2+Math.floor(random()*3)
+  order=deck(0,count-1,-1)
+ }
  next.hidden=true;pad.hidden=false
- for(let b of pad.children)b.disabled=false
+ for(const [index,b] of Array.from(pad.children).entries()){
+  b.disabled=false
+  b.hidden=index===10?mode!=='subtract':index===9&&mode==='subtract'
+ }
  chooseSpecies()
- prompt.textContent='How many '+(current?.plural??'clownfish')+'?'
+ if(mode==='mixed'){
+  prompt.setAttribute('data-target',String(previousKind))
+  prompt.style.setProperty('--species',previousKind)
+ }else prompt.removeAttribute('data-target')
+ prompt.textContent=problem?(mode==='add'?'How many altogether?':'How many are left?'):
+  'How many '+(current?.plural??'clownfish')+'?'
  layout()
 }
 function pick(n,b){
- if(done||b.disabled)return
- if(n!==count){
+ if(!mode||done||b.disabled||b.hidden)return
+ if(n!==answer){
   b.disabled=true
   mistakes++
   mistakeSound()
-  if(mistakes===2)shark.warn(performance.now()*.001)
+  if(mistakes===2){
+   shark.warn(performance.now()*.001)
+   if(enabled&&ctx)prepareChomp(ctx)
+  }
   if(mistakes<3)return
   done=true
-  $('#result').textContent='Answer: '+count+' · '+score+(score===1?' star':' stars')
+  $('#result').textContent='Answer: '+answer+' · '+score+(score===1?' star':' stars')
+  $('#operator').hidden=$('#equals').hidden=true
   shark.strike(performance.now()*.001)
   return
  }
  shark.reset()
  done=true;pad.hidden=true;next.hidden=false
- prompt.textContent='Yes! '+count+' '+(current?(count===1?current.name:current.plural):'clownfish')+'!'
+ prompt.removeAttribute('data-target')
+ if(problem){
+  prompt.textContent=problem.left+' '+problem.sign+' '+problem.right+' = '+answer
+  resultAt=performance.now()
+  layout()
+ }else prompt.textContent='Yes! '+answer+' '+(current?(answer===1?current.name:current.plural):'clownfish')+'!'
  if(!mistakes)$('#stars').textContent=++score
  ;[430,620,880].forEach((f,i)=>pop(f,.13*i))
  timer=setTimeout(round,4200)
 }
-for(let i=1;i<=10;i++){
+for(const i of [1,2,3,4,5,6,7,8,9,10,0]){
  let b=document.createElement('button');b.textContent=i;b.onclick=()=>pick(i,b);pad.append(b)
 }
 next.onclick=round
+function selectMode(value){
+ clearTimeout(timer)
+ mode=value;shark.reset()
+ $('#modes').hidden=!!mode
+ $('header').hidden=$('footer').hidden=!mode
+ if(mode)restart()
+ else{
+  problem=null;count=0;done=false
+  layout()
+ }
+}
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>selectMode(b.dataset.mode)
+$('#home').onclick=()=>selectMode(null)
 function restart(){
  if(over.open)over.close()
  $('#stars').textContent=score=0
@@ -623,8 +691,8 @@ function restart(){
 over.oncancel=e=>e.preventDefault()
 $('#again').onclick=$('#reset').onclick=restart
 window.onkeydown=e=>{
- if(e.repeat||over.open)return
- if(/^\d$/.test(e.key))pad.children[(+e.key||10)-1].click()
+ if(!mode||e.repeat||over.open)return
+ if(/^\d$/.test(e.key))pad.children[(+e.key||(mode==='subtract'?11:10))-1].click()
  if(done&&!next.hidden&&e.key==='Enter'){e.preventDefault();round()}
 }
-document.fonts.ready.then(layout);round();renderer.setAnimationLoop(animate)
+document.fonts.ready.then(layout);selectMode(null);renderer.setAnimationLoop(animate)
