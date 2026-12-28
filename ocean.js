@@ -484,7 +484,7 @@ void main(){
  }
  gl_FragColor=vec4(mix(rgb,vec3(.02,.435,.56),clamp((-point.z-14.)*.056,.014,.97)),1.);
 }`
-const particleVertex=`
+export const particleVertex=`
 attribute vec4 drift;uniform float time,aspect,resolution;
 varying float opacity,particle;
 void main(){
@@ -496,7 +496,7 @@ void main(){
  gl_PointSize=max(1.,position.z*resolution);
  opacity=drift.w;particle=position.z;
 }`
-const particleFragment=`
+export const particleFragment=`
 varying float opacity,particle;
 void main(){
  vec2 p=gl_PointCoord*2.-1.;

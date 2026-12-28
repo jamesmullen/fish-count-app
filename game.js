@@ -1,7 +1,9 @@
+import {hybridReef} from './hybrid.js'
+import reefSource from './reef.glsl'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import modelBytes from './Ocellaris.glb'
 import * as T from 'three'
-import {habitat,direction,shafts} from './ocean.js'
+import {direction,shafts} from './ocean.js'
 const $=s=>document.querySelector(s), {sin,cos,PI,random}=Math
 // At z=0 the vertical field spans ten world units. Screen-space swim
 // coordinates are unprojected at each fish's depth before rendering.
@@ -21,7 +23,8 @@ function createRenderer(){
  return new T.WebGLRenderer({canvas,context,antialias:true})
 }
 document.body.append(renderer.domElement)
-const reef=habitat(scene,renderer),wake=[]
+const backdrop=await new T.TextureLoader().loadAsync('reef.png')
+const reef=hybridReef(scene,renderer,reefSource,backdrop),wake=[]
 const fps=document.createElement('output')
 fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
 fps.setAttribute('aria-live','off')
@@ -89,12 +92,23 @@ function makeFish(){
   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
   vec3 c=albedo;
   float d=dot(N,sun);
-  c*=vec3(.98,1.,1.1)*(.72+.51*max(d,0.))*(.92+.08*sin(p.x*4.+time*1.9+p.y*2.));
-  c*=mix(vec3(.52,.41,.66),vec3(.96,.94,1.),smoothstep(-.08,-.05,d));
-  c+=vec3(.14,.12,.06)*smoothstep(.76,.8,d)+vec3(.06,.16,.21)*pow(max(0.,1.-abs(N.z)),3.);
-  float lit=sunlight(.5+.5*clip.xy/clip.w)*smoothstep(-.15,.8,d);
-  c+=lit*(c*vec3(.46,.54,.34)+vec3(.105,.069,.021));
-  gl_FragColor=vec4(mix(c,vec3(.014,.33,.48),.086*haze),1.);
+  // A soft shadow wraps around the belly, with a little water bounce.
+  float sky=smoothstep(-.22,.81,d);
+  float back=smoothstep(-.36,.45,p.y);
+  float ray=clamp(sunlight(.5+.5*clip.xy/clip.w),0.,1.);
+  float light=sky*(.46+.54*back);
+  c*=mix(vec3(.125,.158,.215),vec3(.88,.91,.95),light);
+  c+=vec3(.006,.028,.043)*pow(1.-min(abs(N.z),1.),3.);
+  // Restrict the brightest light to the curved shoulder, away from the fins.
+  vec2 offset=(p.xy-vec2(.25,.39))*vec2(2.15,3.6);
+  float shoulder=exp(-dot(offset,offset))*smoothstep(.28,.97,d);
+  float key=light*(.16+ray);
+  c+=key*(albedo*vec3(.83,.57,.24)+vec3(.13,.059,.009));
+  c+=shoulder*(.24+ray*1.38)*vec3(1.,.68,.24)*smoothstep(.06,.52,albedo.r);
+  vec2 underFin=(p.xy-vec2(.1,-.17))*vec2(3.9,7.);
+  c*=1.-.38*exp(-dot(underFin,underFin))*(1.-smoothstep(.33,.43,abs(p.z)));
+  c*=1.-.23*haze;
+  gl_FragColor=vec4(mix(c,vec3(.008,.21,.29),.14*haze),1.);
   #include <colorspace_fragment>
  }`})
  const fish=new T.InstancedMesh(g,material,10)
@@ -125,7 +139,7 @@ const stars=new T.Points(glints,new T.ShaderMaterial({
  }`
 }))
 stars.frustumCulled=false;stars.renderOrder=3;scene.add(stars)
-const shoulder=new T.Vector3(),screen=new T.Vector3()
+const mouth=new T.Vector3(),shoulder=new T.Vector3(),screen=new T.Vector3()
 let nextGlint=0
 function glint(f,t){
  shoulder.set(.36,.38,0).applyMatrix4(f.root.matrix)
@@ -349,6 +363,13 @@ function animate(ms){
  root.matrix.elements[12]*=depthFactor
  root.matrix.elements[13]*=depthFactor
  glint(f,t)
+ if(t>=(f.nextBreath??0)){
+  if(f.nextBreath&&!f.trip){
+   mouth.set(1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
+   reef.bubble(.5+.5*mouth.x,.5+.5*mouth.y,t)
+  }
+  f.nextBreath=t+2+random()*(4+count)
+ }
  fish.setMatrixAt(i,root.matrix)
  fish.geometry.attributes.beat.setX(i,f.beat)
  fish.geometry.attributes.bend.setX(i,f.bend)

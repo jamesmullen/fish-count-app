@@ -21,10 +21,11 @@ button:hover{transform:translateY(-4px)}button:active{transform:translateY(3px)}
 @media(max-aspect-ratio:1/1){header{flex-wrap:wrap}h1{order:3;width:100%;font-size:7vw}#pad{grid-template-columns:repeat(5,1fr);gap:13px 2vw}#pad button,#next{height:min(15vw,9vh);font-size:7vw}#pad button{width:15vw}}
 #music[aria-pressed=true] :is(#mute,#slash){display:none}
 .tools [aria-pressed=true]{background:#006558}
-@media(min-aspect-ratio:1/1){header{display:grid;grid-template-columns:1fr auto 1fr}.score{justify-self:start}.tools{justify-self:end}h1{font-size:min(4vw,56px)}}
+@media(aspect-ratio > 1/1){header{display:grid;grid-template-columns:1fr auto 1fr}.score{justify-self:start}.tools{justify-self:end}h1{font-size:min(4vw,56px)}}
+@media(max-aspect-ratio:1/1){footer{bottom:max(3.5vh,env(safe-area-inset-bottom))}#pad{gap:1.45vh 2vw}#pad button{width:min(15vw,11vh);height:min(11.8vw,7.2vh);font-size:min(7.6vw,5vh);border-radius:3vw;background:linear-gradient(#fff4d9,#ffe7b4);box-shadow:0 5px #8ad7d2,0 9px 11px #00263988}#pad button:active{transform:translateY(3px)}}
 </style>
 <header><div class=score><svg viewBox="0 0 24 24" style="color:#ffdb47"><path d="M12 0 16 8 24 9 18 15 19 24 12 20 5 24 6 15 0 9 8 8Z"/></svg><span id=stars>0</span></div>
 <h1 aria-live=polite>How many clownfish?</h1>
 <div class=tools><button id=reset aria-label="Restart game">↻</button><button id=music aria-label="Music" title="Music" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M9 5 21 2V16a4 3 0 1 1-2-2.6V7L11 9V18a4 3 0 1 1-2-2.6Z"/><path id=mute stroke="#073e69" stroke-width="5" d="M2 2L22 22"/><path id=slash stroke="white" stroke-width="2" d="M2 2L22 22"/></svg></button><button id=sound aria-label="Sound effects" title="Sound effects" aria-pressed=false><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path id=waves stroke="white" stroke-width="2" fill="none" d="M15 9L22 16M22 9L15 16"/></svg></button></div></header>
 <footer><div id=pad></div><button id=next hidden>Next →</button></footer>
-<script type=module src=game.js?v=26></script></html>
+<script type=module src=game.js?v=32></script></html>
