@@ -1,3 +1,4 @@
+import {species,buildSpecies} from './school.js'
 import {hybridReef} from './hybrid.js'
 import reefSource from './reef.glsl'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
@@ -23,7 +24,8 @@ function createRenderer(){
  return new T.WebGLRenderer({canvas,context,antialias:true})
 }
 document.body.append(renderer.domElement)
-const backdrop=await new T.TextureLoader().loadAsync('reef.png')
+const [backdrop,atlas]=await Promise.all(['reef.png','school.png'].map(path=>new T.TextureLoader().loadAsync(path)))
+atlas.colorSpace=T.SRGBColorSpace
 const reef=hybridReef(scene,renderer,reefSource,backdrop),wake=[]
 const fps=document.createElement('output')
 fps.style.cssText='position:fixed;bottom:3px;left:6px;background:#06263ddd;color:white;font:12px monospace;border-radius:6px;padding:3px 7px;pointer-events:none'
@@ -62,14 +64,16 @@ function makeFish(){
  g.setIndex(indices)
  g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(10),1))
  g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(10),1))
- const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{sun:{value:sun},time:waterTime},
+ const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{tailSwing:{value:.63},sun:{value:sun},time:waterTime},
  vertexShader:`
+ varying vec2 mapped;
+ uniform float tailSwing;
  attribute vec3 pigment,joint;attribute float beat,bend;
  varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
-  vec3 q=position,N=normal;albedo=pigment;
+  mapped=uv;vec3 q=position,N=normal;albedo=pigment;
   float angle=0.;
-  if(joint.z==1.)angle=.63*sin(beat-.85);
+  if(joint.z==1.)angle=tailSwing*sin(beat-.85);
   if(joint.z==2.)angle=sign(joint.y)*.24*cos(beat);
   if(joint.z==3.)angle=sign(joint.y)*.09*sin(beat-.35);
   mat2 turn=mat2(cos(angle),-sin(angle),sin(angle),cos(angle));
@@ -86,11 +90,20 @@ function makeFish(){
   clip=gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q,1.);
  }`,
  fragmentShader:shafts+`
+ varying vec2 mapped;
+ uniform sampler2D markings;
+ uniform bool textured;
  uniform vec3 sun;uniform float time;
  varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
-  vec3 c=albedo;
+  vec3 base=albedo;
+  if(textured){
+   vec4 texel=texture2D(markings,mapped);
+   if(texel.a<.46) discard;
+   base=texel.rgb;
+  }
+  vec3 c=base;
   float d=dot(N,sun);
   // A soft shadow wraps around the belly, with a little water bounce.
   float sky=smoothstep(-.22,.81,d);
@@ -103,10 +116,12 @@ function makeFish(){
   vec2 offset=(p.xy-vec2(.25,.39))*vec2(2.15,3.6);
   float shoulder=exp(-dot(offset,offset))*smoothstep(.28,.97,d);
   float key=light*(.16+ray);
-  c+=key*(albedo*vec3(.83,.57,.24)+vec3(.13,.059,.009));
-  c+=shoulder*(.24+ray*1.38)*vec3(1.,.68,.24)*smoothstep(.06,.52,albedo.r);
+  c+=key*(base*vec3(.83,.57,.24)+vec3(.13,.059,.009));
+  c+=shoulder*(.24+ray*1.38)*vec3(1.,.68,.24)*smoothstep(.06,.52,base.r);
   vec2 underFin=(p.xy-vec2(.1,-.17))*vec2(3.9,7.);
   c*=1.-.38*exp(-dot(underFin,underFin))*(1.-smoothstep(.33,.43,abs(p.z)));
+  // The painted fins already carry ambient occlusion.
+  if(textured)c=mix(c,base,.34);
   c*=1.-.23*haze;
   gl_FragColor=vec4(mix(c,vec3(.008,.21,.29),.14*haze),1.);
   #include <colorspace_fragment>
@@ -117,6 +132,8 @@ function makeFish(){
  return fish
 }
 const fish=makeFish()
+const original=fish.geometry
+let current=null
 scene.add(fish)
 fish.material.uniforms.beams={value:reef.beams}
 // One short glint per crossing, attached to the moving shoulder.
@@ -142,7 +159,7 @@ stars.frustumCulled=false;stars.renderOrder=3;scene.add(stars)
 const mouth=new T.Vector3(),shoulder=new T.Vector3(),screen=new T.Vector3()
 let nextGlint=0
 function glint(f,t){
- shoulder.set(.36,.38,0).applyMatrix4(f.root.matrix)
+ shoulder.set(.36,current?.name==="barracuda"?.14:.38,0).applyMatrix4(f.root.matrix)
  screen.copy(shoulder).project(camera)
  const x=.5+.5*screen.x,y=.5-.5*screen.y
  const inside=reef.beams.some(b=>Math.abs(x-b.x-y*b.y)<.53*b.z*(.72+.62*y))
@@ -331,7 +348,7 @@ function swim(f,t,dt){
   wake.push({x:p.x-path.x*offset,y:p.y-path.y*offset+f.size*(random()-.5)*.32,
    t,r:.004+random()*.007,speed:.38+.55*random()})
  }
- f.beat+=dt*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
+ f.beat+=dt*(current?.rate??1)*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
 }
 window.addEventListener('pointerdown',event=>{
  if(event.target.closest('button,header,footer'))return
@@ -365,7 +382,7 @@ function animate(ms){
  glint(f,t)
  if(t>=(f.nextBreath??0)){
   if(f.nextBreath&&!f.trip){
-   mouth.set(1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
+   mouth.set(current?1.1:1.43,-.08,0).applyMatrix4(root.matrix).project(camera)
    reef.bubble(.5+.5*mouth.x,.5+.5*mouth.y,t)
   }
   f.nextBreath=t+2+random()*(4+count)
@@ -462,9 +479,24 @@ $('#sound').onclick=()=>{
  else ctx?.suspend()
 }
 const pad=$('#pad'),next=$('#next'),prompt=$('h1')
-const over=$('#over'),marks=$('#mistakes')
+const over=$('#over')
+const meshes=species.map((_,i)=>buildSpecies(i))
+const uniforms=fish.material.uniforms
+uniforms.markings={value:atlas}
+uniforms.textured={value:false}
+let previousKind=-1
+function chooseSpecies(){
+ // Independently choose a species, excluding the previous round.
+ let k=Math.floor(random()*(species.length+(previousKind<0?1:0)))
+ if(previousKind>=0&&k>=previousKind)k++
+ previousKind=k
+ current=species[k]??null
+ fish.geometry=meshes[k]??original
+ uniforms.textured.value=!!current
+ uniforms.tailSwing.value=current?.tail??.63
+}
 function round(){
- mistakes=0;marks.textContent=''
+ mistakes=0
  clearTimeout(timer);done=false;started=performance.now()
  if(!bag.length){
  bag=Array.from({length:10},(_,i)=>i+1)
@@ -474,28 +506,24 @@ function round(){
  count=bag.pop()
  next.hidden=true;pad.hidden=false
  for(let b of pad.children)b.disabled=false
- prompt.textContent='How many clownfish?'
+ chooseSpecies()
+ prompt.textContent='How many '+(current?.plural??'clownfish')+'?'
  layout()
 }
 function pick(n,b){
  if(done||b.disabled)return
  if(n!==count){
   b.disabled=true
-  marks.textContent='✕'.repeat(++mistakes)
+  mistakes++
   pop(130)
-  if(mistakes<3){
-   prompt.textContent=mistakes===1?'Try again!':'Last try!'
-   return
-  }
+  if(mistakes<3)return
   done=true
-  prompt.textContent='The answer was '+count
   $('#result').textContent='Answer: '+count+' · '+score+(score===1?' star':' stars')
   over.showModal()
   return
  }
  done=true;pad.hidden=true;next.hidden=false
- prompt.textContent='Yes! '+count+' clownfish!'
- marks.textContent=''
+ prompt.textContent='Yes! '+count+' '+(current?(count===1?current.name:current.plural):'clownfish')+'!'
  if(!mistakes)$('#stars').textContent=++score
  ;[430,620,880].forEach((f,i)=>pop(f,.13*i))
  timer=setTimeout(round,4200)

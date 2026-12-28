@@ -68,6 +68,7 @@ for(const [w,h] of [[1159,865],[1159,867],[320,568],[390,820],[768,1024],[1024,7
 }
 console.log('120 projected layouts passed')
 const checkTap=new Function('T','assert','places',`
+const current=null
 const {sin,cos,PI,random}=Math
 for(const [innerWidth,innerHeight] of [[1159,865],[390,844],[320,568],[430,932],[844,390]]){
  let callback,heard=0,school,count,clock
