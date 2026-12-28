@@ -61,6 +61,15 @@ header{
  width:1.12em;height:1.12em;border-radius:50%;
  color:#fff6d6;background:#063b60de;
 }
+/* Keep the text accessible while drawing strokes around the circle center. */
+#operator,#equals{color:transparent}
+#operator::before,#operator[data-symbol="+"]::after,#equals::before,#equals::after{
+ content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:58%;height:14%;background:#fff6d6;border-radius:1em;
+}
+#operator[data-symbol="+"]::after{width:14%;height:58%}
+#equals::before{top:38%}
+#equals::after{top:62%}
 #zeroResult{
  color:#ffdf66;background:none;box-shadow:none;
  font-size:clamp(38px,11vmin,84px);
@@ -137,10 +146,10 @@ h1[data-target]::before{
 }
 h1[data-target="7"]::before{background:url(clown-icon.png) center/88% auto no-repeat #084562cc}
 .badge .reef-badge{position:absolute;width:95%;height:94%;pointer-events:none}
-.badge i{width:clamp(30px,5.6vh,45px);aspect-ratio:1;position:relative;color:#04ad99;filter:drop-shadow(0 3px #067779)}
+.badge i{width:clamp(30px,5.6vh,45px);aspect-ratio:1;position:relative;color:#04ad99}
 .badge i::before,.badge i::after{content:"";position:absolute;inset:35% 0;background:currentColor;border-radius:5px}
 .badge i::after{transform:rotate(90deg)}
-[data-mode=subtract] i{color:#ff7e55;filter:drop-shadow(0 3px #c44938)}
+[data-mode=subtract] i{color:#ff7e55}
 [data-mode=subtract] i::after{display:none}
 @media(min-aspect-ratio:1/1),(max-height:490px){
  .choices{grid-template-columns:repeat(2,minmax(0,1fr));width:min(90vw,770px);gap:clamp(12px,2.9vh,24px) clamp(10px,2.5vw,24px)}
@@ -295,4 +304,4 @@ body:has(#over[data-win]) :is(header,footer){visibility:hidden}
 <button id=again autofocus>Play again</button>
 <button id=menuReturn>Home</button>
 </dialog>
-<script type=module src=game.js?v=51></script></html>
+<script type=module src=game.js?v=53></script></html>

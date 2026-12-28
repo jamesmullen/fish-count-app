@@ -251,6 +251,7 @@ function layout(){
   const sign=(id,text,y)=>{
    const el=$(id)
    el.hidden=false;el.textContent=text
+   el.setAttribute("data-symbol",text)
    el.style.setProperty('--sign-size',math.signSize+'px')
    el.style.top=y/innerHeight*100+'%';el.style.left='50%'
   }
