@@ -424,7 +424,7 @@ function swim(f,t,dt){
  f.beat+=dt*(f.kind?.rate??1)*(6+(m&&m.outbound?18*Math.exp(-age*2.7):m?3:0))
 }
 window.addEventListener('pointerdown',event=>{
- if(!count||(done&&mistakes===3)||event.target.closest('button,header,footer'))return
+ if(!count||(done&&mistakes===3)||event.target.closest('button,header,footer,dialog'))return
  const x=(event.clientX-innerWidth*.5)*10/innerHeight,y=5-event.clientY*10/innerHeight
  const group=school.slice(0,count)
  const hit=group.slice().sort((a,b)=>b.root.position.z-a.root.position.z).find(f=>{
@@ -709,6 +709,16 @@ const answerRanges={
  count:[1,10],small:[1,5],large:[5,10],add:[2,5],subtract:[0,4]
 }
 let bounds,completed,goal
+const guide=$('#scoreGuide')
+$('#scoreHelp').onclick=()=>{
+ clearTimeout(timer)
+ $('#guideProgress').textContent=completed+'/'+goal+' means you’ve solved '+completed+' out of '+goal+' questions.'
+ guide.showModal()
+}
+$('#closeGuide').onclick=()=>guide.close()
+guide.onclose=()=>{
+ if(done&&!next.hidden&&mode&&!over.open)timer=setTimeout(advance,4200)
+}
 function showProgress(){
  $('#completed').textContent=completed+'/'+goal
  $('#progress').setAttribute('aria-label',completed+' of '+goal+' questions completed')
@@ -903,7 +913,7 @@ $('#menuReturn').onclick=()=>{over.close();resumeReef();selectMode(null)}
 over.oncancel=e=>e.preventDefault()
 $('#again').onclick=$('#reset').onclick=restart
 window.onkeydown=e=>{
- if(!mode||e.repeat||over.open)return
+ if(!mode||e.repeat||over.open||guide.open||(e.key==='Enter'&&e.target===$('#scoreHelp')))return
  if(/^\d$/.test(e.key))pad.children[(+e.key||(mode==='subtract'?11:10))-1].click()
  if(done&&!next.hidden&&e.key==='Enter'){e.preventDefault();advance()}
 }
