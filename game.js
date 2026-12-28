@@ -69,29 +69,23 @@ function makeFish(){
  for(const [name,data] of Object.entries({position:positions,normal:normals,pigment:pigments,joint:joints}))
   g.setAttribute(name,new T.Float32BufferAttribute(data,3))
  g.setIndex(indices)
- g.setAttribute('stroke',new T.InstancedBufferAttribute(new Float32Array(20),1))
  g.setAttribute('beat',new T.InstancedBufferAttribute(new Float32Array(20),1))
  g.setAttribute('bend',new T.InstancedBufferAttribute(new Float32Array(20),1))
  const material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{tailSwing:{value:.63},sun:{value:sun},time:waterTime},
  vertexShader:`
  varying vec2 mapped;
  uniform float tailSwing;
- attribute vec3 pigment,joint;attribute float beat,bend,stroke;
+ attribute vec3 pigment,joint;attribute float beat,bend;
  varying vec4 clip;varying vec3 n,p,albedo;varying float haze;
  void main(){
   mapped=uv;vec3 q=position,N=normal;albedo=pigment;
   float angle=0.;
-  if(joint.z==1.)angle=(tailSwing+.29*stroke)*sin(beat-.85);
-  if(joint.z==2.)angle=sign(joint.y)*(.24+.32*stroke)*cos(beat);
+  if(joint.z==1.)angle=tailSwing*sin(beat-.85);
+  if(joint.z==2.)angle=sign(joint.y)*.24*cos(beat);
   if(joint.z==3.)angle=sign(joint.y)*.09*sin(beat-.35);
   mat2 turn=mat2(cos(angle),-sin(angle),sin(angle),cos(angle));
   q.xz=joint.xy+turn*(q.xz-joint.xy);
   N.xz=turn*N.xz;
-  // A travelling wave carries each entry stroke from the shoulder to the tail.
-  float rear=clamp((.5-position.x)*.52,0.,1.);
-  float flex=stroke*rear*rear;
-  q.z+=.32*flex*sin(beat-1.85*rear);
-  q.x+=.12*flex*pow(abs(sin(beat-1.85*rear)),2.);
   p=q;
   // Bend around the spine, keeping markings in the undeformed coordinates.
   float curve=bend*q.x;
@@ -306,7 +300,7 @@ function enterSchool(start,first=0){
   const f=school[i]
   const heading=f.hover?f.direction:(Math.abs(f.x)<.001?(i%3===0?1:-1):-Math.sign(f.x))
   const delay=((i-first)*37)%96
-  const duration=1120+Math.min(370,55*Math.abs(heading*5*camera.aspect+f.x))+((i-first)*23)%85
+  const duration=435+((i-first)*23)%85
   const edge=-heading*(5*camera.aspect+2.1*f.size)
   f.entrance={start:start+delay,duration,edge}
   if(!f.hover){
@@ -321,17 +315,9 @@ function enterLane(f,ms,dt){
  const u=T.MathUtils.clamp((ms-start)/duration,0,1)
  if(u===1){f.entrance=null;return}
  const p=f.root.position
- // Cruise past the edge before braking gently into the patrol.
- const glide=1-T.MathUtils.smoothstep(u,.65,1)
- f.stroke=glide
- f.beat+=dt*glide*(f.hover?9:7)*(f.kind?.rate??1)
- const kick=sin(f.beat)
- const progress=u<.6?u*1.25:1-1.5625*(1-u)**2
- p.x=T.MathUtils.lerp(edge,p.x,progress)
- p.y+=f.size*(.22*sin(PI*u)+.06*glide*cos(f.beat))
- f.root.rotation.y+=.24*glide*kick
- f.root.rotation.z+=.07*glide*cos(f.beat-.6)
- f.root.rotation.x+=.11*glide*sin(f.beat-.6)
+ p.x=T.MathUtils.lerp(edge,p.x,1-(1-u)**2)
+ p.y+=.21*f.size*sin(PI*u)
+ f.beat+=dt*11*(1-u)
 }
 window.onresize=layout
 // A slot is an anchor, not a fish identity. A closed oval in X/Z gives
@@ -479,7 +465,6 @@ window.addEventListener('pointerdown',event=>{
  for(const f of assignDestination(hit,group,corner))plan(f,t,f===hit?corner:null)
  dartSound(hit.z)
 })
-const patrolPose=new T.Quaternion()
 let previous=0
 function animate(ms){
  const dt=Math.max(0,Math.min(.08,(ms-previous)*.001));previous=ms
@@ -497,8 +482,6 @@ function animate(ms){
   root.rotation.set(0,(f.direction===1?0:PI)+.08*sin(wave),.032*cos(wave),'YZX')
   f.beat+=dt*(4+10*bump)
  }else swim(f,t,dt)
- f.stroke=0
- patrolPose.copy(root.quaternion)
  if(f.entrance)enterLane(f,ms,dt)
  root.scale.setScalar(size)
  if(bite){
@@ -511,7 +494,6 @@ function animate(ms){
   root.scale.multiplyScalar(Math.max(.001,bite.scale))
  }
  root.updateMatrix()
- if(f.stroke)root.quaternion.copy(patrolPose) // Keep stroke rotation out of the next steering step.
  // Unproject the centre only. The mesh itself is never scaled by depth.
  const depthFactor=(20-root.position.z)/20
  root.matrix.elements[12]*=depthFactor
@@ -527,7 +509,6 @@ function animate(ms){
  const batch=!f.other?fish:threeKinds&&f.kind===third?thirdFish:otherFish
  const index=batch.count++
  batch.setMatrixAt(index,root.matrix)
- batch.geometry.attributes.stroke.setX(index,f.stroke)
  batch.geometry.attributes.beat.setX(index,f.beat)
  batch.geometry.attributes.bend.setX(index,f.bend)
  })
@@ -536,7 +517,6 @@ function animate(ms){
   batch.visible=batch.count>0
   if(!batch.visible)continue
   batch.instanceMatrix.needsUpdate=true
-  batch.geometry.attributes.stroke.needsUpdate=true
   batch.geometry.attributes.beat.needsUpdate=true
   batch.geometry.attributes.bend.needsUpdate=true
  }
