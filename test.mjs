@@ -335,3 +335,50 @@ console.log('Interrupted audio, effects-muted chest music and early open passed'
 const statsEnabled=new Function('window',part('const localStats=', 'const fps=')+'return localStats')
 for(const hostname of ['localhost','127.0.0.1','[::1]'])assert(statsEnabled({location:{hostname}}))
 assert(!statsEnabled({location:{hostname:'play-reef-count.resolutebook32.chatgpt.site'}}))
+
+// Simulate returning from screen lock, including late interruptions and a frozen clock.
+await new Function('assert',`
+return (async()=>{
+ const document={hidden:false},window={AudioContext:true}
+ let playing=true,enabled=true,mode='count',celebrating=false,endingTrack=false
+ let retries=0,check,effectsBus
+ const setTimeout=fn=>{check=fn},clearTimeout=()=>{check=null}
+ const track=()=>({paused:true,pause(){this.paused=true},async play(){this.paused=false}})
+ const music=track(),approach=track(),victory=track(),discovery=track(),unlock={hidden:true}
+ const startMusic=()=>{if(music.paused)music.play()}
+ let ctx={state:'running',currentTime:4,async suspend(){this.state='suspended'},
+  async resume(){retries++;this.state='running'}}
+ ${part('function wakeAudio',"document.addEventListener('pointerdown'")}
+ music.play()
+ document.hidden=true
+ pauseForLock()
+ assert(music.paused&&ctx.state==='suspended')
+ checkAfterUnlock()
+ assert.equal(retries,0)
+ document.hidden=false
+ checkAfterUnlock()
+ assert(!music.paused&&ctx.state==='running')
+ ctx.state='interrupted'
+ check()
+ assert.equal(retries,2)
+ checkAfterUnlock()
+ check()
+ await Promise.resolve()
+ assert.equal(ctx.state,'running')
+ assert.equal(retries,3)
+ ctx.state='interrupted'
+ gestureAudio()
+ assert.equal(retries,4)
+ pauseForLock()
+ playing=enabled=false
+ checkAfterUnlock()
+ gestureAudio()
+ assert(music.paused&&ctx.state==='suspended')
+ playing=celebrating=endingTrack=true
+ victory.play()
+ pauseForLock()
+ checkAfterUnlock()
+ assert(music.paused&&!victory.paused)
+})()
+`)(assert)
+console.log('Screen lock, delayed interruption, stalled clock, mute and victory resume passed')

@@ -540,7 +540,7 @@ function playApproach(){
  approaching=true
  if(!playing)return
  music.pause()
- approach.play().catch(e=>{if(e.name!=="AbortError")stopApproach()})
+ approach.play().catch(e=>{if(e.name!=="AbortError"&&e.name!=="NotAllowedError")stopApproach()})
 }
 let endingTrack=false,lossBuffer,lossSource
 function prepareLoss(){
@@ -574,7 +574,7 @@ function resumeReef(){
  startMusic()
 }
 function startMusic(){
- if(endingTrack)return
+ if(endingTrack||globalThis.document?.hidden)return
  if(approaching){if(playing&&approach.paused)playApproach();return}
  if(playing&&music.paused)music.play().catch(error=>{
  if(error.name==='NotSupportedError'){playing=false;reflect('music',false)}
@@ -586,7 +586,7 @@ document.addEventListener('click',event=>{
 },true)
 $('#music').onclick=()=>{
  playing=!playing;reflect('music',playing)
- if(playing){prepareDiscovery();startMusic()}else {approach.pause();music.pause();stopDiscovery();victory.pause()}
+ if(playing){prepareDiscovery();startMusic()}else {pausedTrack=null;approach.pause();music.pause();stopDiscovery();victory.pause()}
 }
 // A filtered rush of water under three short air-pocket chirps.
 let effectsBus
@@ -599,18 +599,71 @@ function effectsOutput(){
 }
 function wakeAudio(){
  if(!window.AudioContext||(!playing&&!enabled)||document.hidden)return
+ if(ctx?.state==='closed'){
+  effectsBus=null
+  ctx=null
+ }
  ctx??=new AudioContext()
  if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume().catch(()=>{})
 }
+let recoveryTimer,pausedTrack,returning=false
+function pauseForLock(){
+ clearTimeout(recoveryTimer)
+ returning=true
+ for(const track of [music,approach,victory,discovery]){
+  if(!track.paused&&!track.ended){
+   pausedTrack=track
+   track.pause()
+  }
+ }
+ if(ctx?.state==='running')ctx.suspend().catch(()=>{})
+}
 function restoreAudio(){
  if(document.hidden)return
- wakeAudio()
- if(mode&&playing)startMusic()
+ if(ctx)wakeAudio()
+ if(!playing){pausedTrack=null;return}
+ if(!endingTrack){
+  if(mode||pausedTrack)startMusic()
+  pausedTrack=null
+  return
+ }
+ // One-shot tracks must only resume if interrupted on the same screen.
+ const track=pausedTrack
+ if(!celebrating||track!==(unlock.hidden?victory:discovery)||track.ended){
+  pausedTrack=null
+  return
+ }
+ track.play().then(()=>{if(pausedTrack===track)pausedTrack=null}).catch(()=>{})
 }
-document.addEventListener('pointerup',wakeAudio,true)
-document.addEventListener('keydown',wakeAudio,true)
-document.addEventListener('visibilitychange',restoreAudio)
-window.addEventListener('pageshow',restoreAudio)
+function checkAfterUnlock(){
+ if(document.hidden)return
+ restoreAudio()
+ clearTimeout(recoveryTimer)
+ const audio=ctx,clock=audio?.currentTime
+ recoveryTimer=setTimeout(()=>{
+  if(document.hidden)return
+  // Some interruptions leave a running context whose clock no longer advances.
+  if(audio&&ctx===audio&&audio.state==='running'&&audio.currentTime===clock&&(enabled||playing)){
+   audio.suspend().then(()=>{if(ctx===audio&&!document.hidden)wakeAudio()}).catch(()=>{})
+  }
+  restoreAudio()
+ },500)
+}
+function gestureAudio(){
+ if(document.hidden)return
+ wakeAudio()
+ if(returning||pausedTrack){
+  returning=false
+  restoreAudio()
+ }
+}
+document.addEventListener('pointerdown',gestureAudio,true)
+document.addEventListener('pointerup',gestureAudio,true)
+document.addEventListener('keydown',gestureAudio,true)
+document.addEventListener('visibilitychange',()=>document.hidden?pauseForLock():checkAfterUnlock())
+window.addEventListener('pagehide',pauseForLock)
+window.addEventListener('pageshow',checkAfterUnlock)
+window.addEventListener('focus',checkAfterUnlock)
 let waterNoise
 function dartSound(z){
  if(!enabled||!window.AudioContext)return
@@ -849,11 +902,12 @@ unlock.onclick=()=>{
  $('#result').textContent=goal+' of '+goal+' complete'
  $('#again').hidden=$('#menuReturn').hidden=false
  $('#again').focus()
- if(playing)victory.play().catch(()=>{})
+ if(playing)victory.play().catch(()=>{if(celebrating&&unlock.hidden)pausedTrack=victory})
 }
 function leaveVictory(){
  if(!celebrating)return
  celebrating=false
+ pausedTrack=null
  clearWinStars()
  sparkleBus?.disconnect();sparkleBus=null
  victory.pause?.()
